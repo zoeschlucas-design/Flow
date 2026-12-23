@@ -177,6 +177,49 @@ Define parse int str with s as text returning whole number
     Return acc
 End definition
 
+Define hex ty with t as text returning text
+    If t is "0"
+        Return "00"
+    Otherwise if t is "1"
+        Return "01"
+    Otherwise if t is "2"
+        Return "02"
+    Otherwise if t is "3"
+        Return "03"
+    Otherwise if t is "4"
+        Return "04"
+    Otherwise if t is "5"
+        Return "05"
+    Otherwise if t is "6"
+        Return "06"
+    Otherwise if t is "7"
+        Return "07"
+    Otherwise if t is "8"
+        Return "08"
+    Otherwise if t is "9"
+        Return "09"
+    Otherwise if t is "10"
+        Return "0a"
+    Otherwise if t is "11"
+        Return "0b"
+    End if
+    If length of t is at least 3 and byte 1 of t is 76 and byte 2 of t is 58
+        Return "0c" followed by result of hex ty with (result of ty slice with (t, 3, length of t))
+    End if
+    If length of t is at least 5 and byte 1 of t is 77 and byte 2 of t is 58
+        Set kty to result of ty map key with (t)
+        Set vty to result of ty map val with (t)
+        Return "0d" followed by result of hex ty with (kty) followed by result of hex ty with (vty)
+    End if
+    If length of t is at least 3 and byte 1 of t is 82 and byte 2 of t is 58
+        Return "0e" followed by result of hex ascii with (result of ty slice with (t, 3, length of t))
+    End if
+    If length of t is at least 3 and byte 1 of t is 67 and byte 2 of t is 58
+        Return "0f" followed by result of hex ascii with (result of ty slice with (t, 3, length of t))
+    End if
+    Return "00"
+End definition
+
 Define emit flowb with ir as list of text
     Set total to length of ir
     If total is below 3
@@ -192,7 +235,9 @@ Define emit flowb with ir as list of text
     Set uses coll to item 2 of ir
     Set def count to result of parse int str with (item 3 of ir)
     Set buf to "464c4f5742"
-    If uses coll is "1"
+    If uses coll is "2"
+        Set buf to buf followed by "0300010000000000000000"
+    Otherwise if uses coll is "1"
         Set buf to buf followed by "020001"
     Otherwise
         Set buf to buf followed by "010001"
@@ -206,15 +251,15 @@ Define emit flowb with ir as list of text
             Set ln to result of parse int str with (item cur of ir)
             Set cl to result of parse int str with (item (cur plus 1) of ir)
             Set nm to item (cur plus 2) of ir
-            Set rty to result of parse int str with (item (cur plus 3) of ir)
+            Set rty to item (cur plus 3) of ir
             Set pcnt to result of parse int str with (item (cur plus 4) of ir)
             Increase cur by 5
-            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by result of hex ascii with (nm) followed by result of hex u8 with (rty) followed by result of hex u32 with (pcnt)
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by result of hex ascii with (nm) followed by result of hex ty with (rty) followed by result of hex u32 with (pcnt)
             Repeat pcnt times
                 Set pnm to item cur of ir
-                Set pty to result of parse int str with (item (cur plus 1) of ir)
+                Set pty to item (cur plus 1) of ir
                 Increase cur by 2
-                Set buf to buf followed by result of hex ascii with (pnm) followed by result of hex u8 with (pty)
+                Set buf to buf followed by result of hex ascii with (pnm) followed by result of hex ty with (pty)
             End repeat
         Otherwise if tag is "BLK"
             Set scnt to result of parse int str with (item cur of ir)
@@ -229,18 +274,18 @@ Define emit flowb with ir as list of text
             Set ln to result of parse int str with (item cur of ir)
             Set cl to result of parse int str with (item (cur plus 1) of ir)
             Set nm to item (cur plus 2) of ir
-            Set ty to result of parse int str with (item (cur plus 3) of ir)
+            Set ty to item (cur plus 3) of ir
             Increase cur by 4
-            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "21" followed by result of hex ascii with (nm) followed by result of hex u8 with (ty)
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "21" followed by result of hex ascii with (nm) followed by result of hex ty with (ty)
         Otherwise if tag is "S_ASK"
             Set ln to result of parse int str with (item cur of ir)
             Set cl to result of parse int str with (item (cur plus 1) of ir)
             Set plen to result of parse int str with (item (cur plus 2) of ir)
             Set phex to item (cur plus 3) of ir
             Set nm to item (cur plus 4) of ir
-            Set ty to result of parse int str with (item (cur plus 5) of ir)
+            Set ty to item (cur plus 5) of ir
             Increase cur by 6
-            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "22" followed by result of hex u32 with (plen) followed by phex followed by result of hex ascii with (nm) followed by result of hex u8 with (ty)
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "22" followed by result of hex u32 with (plen) followed by phex followed by result of hex ascii with (nm) followed by result of hex ty with (ty)
         Otherwise if tag is "S_IF"
             Set ln to result of parse int str with (item cur of ir)
             Set cl to result of parse int str with (item (cur plus 1) of ir)
@@ -303,6 +348,24 @@ Define emit flowb with ir as list of text
             Set nm to item (cur plus 2) of ir
             Increase cur by 3
             Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "2c" followed by result of hex ascii with (nm)
+        Otherwise if tag is "S_SET_ENTRY"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Set nm to item (cur plus 2) of ir
+            Increase cur by 3
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "2e" followed by result of hex ascii with (nm)
+        Otherwise if tag is "S_REM_ENTRY"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Set nm to item (cur plus 2) of ir
+            Increase cur by 3
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "2f" followed by result of hex ascii with (nm)
+        Otherwise if tag is "S_FOREACH"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Set nm to item (cur plus 2) of ir
+            Increase cur by 3
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "33" followed by result of hex ascii with (nm)
         Otherwise if tag is "E_WHL"
             Set ln to result of parse int str with (item cur of ir)
             Set cl to result of parse int str with (item (cur plus 1) of ir)
@@ -353,10 +416,33 @@ Define emit flowb with ir as list of text
         Otherwise if tag is "E_LIST"
             Set ln to result of parse int str with (item cur of ir)
             Set cl to result of parse int str with (item (cur plus 1) of ir)
-            Set ety to result of parse int str with (item (cur plus 2) of ir)
+            Set ety to item (cur plus 2) of ir
             Set icnt to result of parse int str with (item (cur plus 3) of ir)
             Increase cur by 4
-            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "09" followed by result of hex u8 with (ety) followed by result of hex u32 with (icnt)
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "09" followed by result of hex ty with (ety) followed by result of hex u32 with (icnt)
+        Otherwise if tag is "E_MAP"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Set kty to item (cur plus 2) of ir
+            Set vty to item (cur plus 3) of ir
+            Set pcnt to result of parse int str with (item (cur plus 4) of ir)
+            Increase cur by 5
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "21" followed by result of hex ty with (kty) followed by result of hex ty with (vty) followed by result of hex u32 with (pcnt)
+        Otherwise if tag is "E_MAP_GET"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Increase cur by 2
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "0d"
+        Otherwise if tag is "E_MAP_HAS"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Increase cur by 2
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "0e"
+        Otherwise if tag is "E_COUNT"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Increase cur by 2
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "0f"
         Otherwise if tag is "E_ITEM"
             Set ln to result of parse int str with (item cur of ir)
             Set cl to result of parse int str with (item (cur plus 1) of ir)

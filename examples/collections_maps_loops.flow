@@ -1,0 +1,42 @@
+# Phase 1 native verification: nested lists, maps, For each, string escapes
+Define build grid returning list of list of whole number
+    Set row1 to list of whole number (1, 2, 3)
+    Set row2 to list of whole number (4, 5, 6)
+    Return list of list of whole number (row1, row2)
+End definition
+
+Define sum grid with g as list of list of whole number returning whole number
+    Set total to 0
+    For each r in g
+        For each v in r
+            If v is 5
+                Continue
+            End if
+            Increase total by v
+        End for
+    End for
+    Return total
+End definition
+
+Set grid to result of build grid
+Say grid
+Say item 2 of item 1 of grid
+Say length of item 2 of grid
+Say result of sum grid with (grid)
+
+Set scores to map of text to whole number ("Ada" to 10, "Jo" to 20)
+Set backup to scores
+Set entry "Lee" of scores to 30
+Set entry "Ada" of scores to 15
+Say entry "Ada" of scores
+Say has entry "Lee" of scores
+Say has entry "Lee" of backup
+Say count of scores
+Say count of backup
+Remove entry "Jo" from scores
+Say scores
+For each k in scores
+    Say k followed by "=" followed by entry k of scores
+End for
+
+Say "line1\nline2\t\"quoted\"\\slash"

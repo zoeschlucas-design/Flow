@@ -28,6 +28,12 @@ Define vm chr with b as whole number returning text
     If b is 9
         Return "	"
     End if
+    If b is 10
+        Return "\n"
+    End if
+    If b is 13
+        Return "\r"
+    End if
     If b is 32
         Return " "
     End if
@@ -526,6 +532,350 @@ Define vm parse dec with s as text returning decimal
     Return dval
 End definition
 
+Define vm valid int with s as text returning boolean
+    Set slen to length of s
+    Set i to 1
+    While i is at most slen and (byte i of s is 32 or byte i of s is 9)
+        Increase i by 1
+    End while
+    Set j to slen
+    While j is at least i and (byte j of s is 32 or byte j of s is 9)
+        Decrease j by 1
+    End while
+    If i is greater than j
+        Return false
+    End if
+    If byte i of s is 45
+        Increase i by 1
+    End if
+    If i is greater than j
+        Return false
+    End if
+    While i is at most j
+        Set b to byte i of s
+        If b is below 48 or b is greater than 57
+            Return false
+        End if
+        Increase i by 1
+    End while
+    Return true
+End definition
+
+Define vm valid dec with s as text returning boolean
+    Set slen to length of s
+    Set i to 1
+    While i is at most slen and (byte i of s is 32 or byte i of s is 9)
+        Increase i by 1
+    End while
+    Set j to slen
+    While j is at least i and (byte j of s is 32 or byte j of s is 9)
+        Decrease j by 1
+    End while
+    If i is greater than j
+        Return false
+    End if
+    If byte i of s is 45
+        Increase i by 1
+    End if
+    If i is greater than j
+        Return false
+    End if
+    Set dots to 0
+    Set digits to 0
+    While i is at most j
+        Set b to byte i of s
+        If b is 46
+            Increase dots by 1
+            If dots is greater than 1
+                Return false
+            End if
+        Otherwise if b is at least 48 and b is at most 57
+            Increase digits by 1
+        Otherwise
+            Return false
+        End if
+        Increase i by 1
+    End while
+    Return digits is greater than 0
+End definition
+
+Define vm read ty with img as list of whole number and pos as whole number and total bytes as whole number and ver as whole number returning list of whole number
+    # Returns (top_tag, next_pos) or (-1, 0) on error
+    If pos is greater than total bytes
+        Return list of whole number (-1, 0)
+    End if
+    Set t to item pos of img
+    Set cur to pos plus 1
+    If t is at most 10
+        If ver is 1 and t is greater than 5
+            Return list of whole number (-1, 0)
+        End if
+        Return list of whole number (t, cur)
+    End if
+    If ver is below 3
+        Return list of whole number (-1, 0)
+    End if
+    If t is 11
+        Return list of whole number (11, cur)
+    End if
+    If t is 12
+        Set sub to result of vm read ty with (img, cur, total bytes, ver)
+        If item 1 of sub is below 0
+            Return sub
+        End if
+        Return list of whole number (12, item 2 of sub)
+    End if
+    If t is 13
+        Set ksub to result of vm read ty with (img, cur, total bytes, ver)
+        If item 1 of ksub is below 0
+            Return ksub
+        End if
+        Set vsub to result of vm read ty with (img, item 2 of ksub, total bytes, ver)
+        If item 1 of vsub is below 0
+            Return vsub
+        End if
+        Return list of whole number (13, item 2 of vsub)
+    End if
+    If t is 14 or t is 15
+        If cur plus 3 is greater than total bytes
+            Return list of whole number (-1, 0)
+        End if
+        Set nlen to result of vm u32 with (img, cur)
+        Increase cur by 4
+        If nlen is greater than 8388608 or cur plus nlen minus 1 is greater than total bytes
+            Return list of whole number (-1, 0)
+        End if
+        Return list of whole number (t, cur plus nlen)
+    End if
+    Return list of whole number (-1, 0)
+End definition
+
+Define vm ovf p with va as whole number and vb as whole number returning boolean
+    Set max i to 9223372036854775807
+    Set min i to -9223372036854775807 minus 1
+    If vb is greater than 0 and va is greater than (max i minus vb)
+        Return true
+    End if
+    If vb is below 0 and va is below (min i minus vb)
+        Return true
+    End if
+    Return false
+End definition
+
+Define vm ovf m with va as whole number and vb as whole number returning boolean
+    Set max i to 9223372036854775807
+    Set min i to -9223372036854775807 minus 1
+    If vb is below 0 and va is greater than (max i plus vb)
+        Return true
+    End if
+    If vb is greater than 0 and va is below (min i plus vb)
+        Return true
+    End if
+    Return false
+End definition
+
+Define vm ovf x with va as whole number and vb as whole number returning boolean
+    If va is 0 or vb is 0
+        Return false
+    End if
+    Set max i to 9223372036854775807
+    Set min i to -9223372036854775807 minus 1
+    If (va is min i and vb is -1) or (vb is min i and va is -1)
+        Return true
+    End if
+    Set aa to va
+    If aa is below 0
+        If aa is min i
+            Return true
+        End if
+        Set aa to 0 minus aa
+    End if
+    Set bb to vb
+    If bb is below 0
+        If bb is min i
+            Return true
+        End if
+        Set bb to 0 minus bb
+    End if
+    # Safe check: aa * bb > max_i using binary doubling
+    Set acc to 0
+    Set cur to aa
+    Set rem to bb
+    While rem is greater than 0
+        Set half to 0
+        Set bit to 1
+        While bit is at most rem
+            If bit is greater than 4611686018427387903
+                Break
+            End if
+            If bit multiplied by 2 is greater than rem
+                Break
+            End if
+            Set bit to bit multiplied by 2
+        End while
+        Set half to bit
+        # Check if cur * half overflows by checking repeated doubling of cur
+        Set d to cur
+        Set p to 1
+        While p is below half
+            If d is greater than 4611686018427387903
+                Return true
+            End if
+            Set d to d multiplied by 2
+            Set p to p multiplied by 2
+        End while
+        If acc is greater than (max i minus d)
+            Return true
+        End if
+        Increase acc by d
+        Decrease rem by half
+    End while
+    Return false
+End definition
+
+Define vm val eq with v1 as whole number and v2 as whole number and v tag as list of whole number and v int as list of whole number and v dec as list of decimal and v str as list of text returning boolean
+    Set t1 to item v1 of v tag
+    Set t2 to item v2 of v tag
+    If t1 is not t2
+        Return false
+    End if
+    If t1 is 1 or t1 is 4
+        Return item v1 of v int is item v2 of v int
+    Otherwise if t1 is 2
+        Return item v1 of v dec is item v2 of v dec
+    Otherwise if t1 is 3 or t1 is 15
+        Return item v1 of v str is item v2 of v str
+    Otherwise if t1 is 5
+        Return true
+    End if
+    Return v1 is v2
+End definition
+
+Define vm str lt with sa as text and sb as text returning boolean
+    Set la to length of sa
+    Set lb to length of sb
+    Set lim to la
+    If lb is below lim
+        Set lim to lb
+    End if
+    Set i to 1
+    While i is at most lim
+        Set ba to byte i of sa
+        Set bb to byte i of sb
+        If ba is below bb
+            Return true
+        Otherwise if ba is greater than bb
+            Return false
+        End if
+        Increase i by 1
+    End while
+    Return la is below lb
+End definition
+
+Define vm val lt with v1 as whole number and v2 as whole number and v tag as list of whole number and v int as list of whole number and v dec as list of decimal and v str as list of text returning boolean
+    Set t1 to item v1 of v tag
+    If t1 is 1 or t1 is 4
+        Return item v1 of v int is below item v2 of v int
+    Otherwise if t1 is 2
+        Return item v1 of v dec is below item v2 of v dec
+    Otherwise if t1 is 3 or t1 is 15
+        Return result of vm str lt with (item v1 of v str, item v2 of v str)
+    End if
+    Return false
+End definition
+
+Define vm fmt val with vid as whole number and v tag as list of whole number and v int as list of whole number and v dec as list of decimal and v str as list of text and lowner as list of whole number and lelem as list of whole number and mowner as list of whole number and mkey as list of whole number and mval as list of whole number returning text
+    Set vt to item vid of v tag
+    If vt is 1
+        Return "" followed by item vid of v int
+    Otherwise if vt is 2
+        Return "" followed by item vid of v dec
+    Otherwise if vt is 3
+        Return item vid of v str
+    Otherwise if vt is 4
+        If item vid of v int is 1
+            Return "true"
+        End if
+        Return "false"
+    Otherwise if vt is 5
+        Return "nothing"
+    Otherwise if (vt is at least 6 and vt is at most 10) or vt is 12
+        Set lid to item vid of v int
+        Set out to "["
+        Set first to true
+        Set li to 1
+        Set llim to length of lowner
+        While li is at most llim
+            If item li of lowner is lid
+                If not first
+                    Set out to out followed by ", "
+                End if
+                Set first to false
+                Set out to out followed by result of vm fmt val with (item li of lelem, v tag, v int, v dec, v str, lowner, lelem, mowner, mkey, mval)
+            End if
+            Increase li by 1
+        End while
+        Return out followed by "]"
+    Otherwise if vt is 13
+        Set mid to item vid of v int
+        Set ks to list of whole number ()
+        Set vs to list of whole number ()
+        Set mi to 1
+        Set mlim to length of mowner
+        While mi is at most mlim
+            If item mi of mowner is mid
+                Append item mi of mkey to ks
+                Append item mi of mval to vs
+            End if
+            Increase mi by 1
+        End while
+        Set n to length of ks
+        Set used to list of whole number ()
+        Set i to 1
+        While i is at most n
+            Append 0 to used
+            Increase i by 1
+        End while
+        Set out to "{"
+        Set first to true
+        Repeat n times
+            Set best to 0
+            Set j to 1
+            While j is at most n
+                If item j of used is 0
+                    If best is 0 or result of vm val lt with (item j of ks, item best of ks, v tag, v int, v dec, v str)
+                        Set best to j
+                    End if
+                End if
+                Increase j by 1
+            End while
+            If best is 0
+                Break
+            End if
+            Set nused to list of whole number ()
+            Set j to 1
+            While j is at most n
+                If j is best
+                    Append 1 to nused
+                Otherwise
+                    Append item j of used to nused
+                End if
+                Increase j by 1
+            End while
+            Set used to nused
+            If not first
+                Set out to out followed by ", "
+            End if
+            Set first to false
+            Set kstr to result of vm fmt val with (item best of ks, v tag, v int, v dec, v str, lowner, lelem, mowner, mkey, mval)
+            Set vstr to result of vm fmt val with (item best of vs, v tag, v int, v dec, v str, lowner, lelem, mowner, mkey, mval)
+            Set out to out followed by kstr followed by ": " followed by vstr
+        End repeat
+        Return out followed by "}"
+    End if
+    Return ""
+End definition
+
 # ==============================================================================
 # Main FlowB Decoder, Structural Verifier, and VM Execution Engine
 # ==============================================================================
@@ -579,12 +929,54 @@ If item 1 of img is not 70 or item 2 of img is not 76 or item 3 of img is not 79
     Halt
 End if
 Set ver to item 6 of img
-If (ver is not 1 and ver is not 2) or item 7 of img is not 0 or item 8 of img is not 1
+If (ver is not 1 and ver is not 2 and ver is not 3) or item 7 of img is not 0 or item 8 of img is not 1
     Say "FLOWVM_ERR:F4001:Unsupported Flow bytecode header, version or size"
     Halt
 End if
 
 Set cur to 9
+If ver is 3
+    If cur plus 3 is greater than total bytes
+        Say "FLOWVM_ERR:F4001:Truncated bytecode"
+        Halt
+    End if
+    Set rcnt hdr to result of vm u32 with (img, cur)
+    Increase cur by 4
+    Repeat rcnt hdr times
+        Increase cur by 8
+        Set rnlen to result of vm u32 with (img, cur)
+        Increase cur by (4 plus rnlen)
+        Set fcnt hdr to result of vm u32 with (img, cur)
+        Increase cur by 4
+        Repeat fcnt hdr times
+            Set fnlen to result of vm u32 with (img, cur)
+            Increase cur by (4 plus fnlen)
+            Set ftr to result of vm read ty with (img, cur, total bytes, ver)
+            If item 1 of ftr is below 0
+                Say "FLOWVM_ERR:F4001:Invalid record field type"
+                Halt
+            End if
+            Set cur to item 2 of ftr
+        End repeat
+    End repeat
+    If cur plus 3 is greater than total bytes
+        Say "FLOWVM_ERR:F4001:Truncated bytecode"
+        Halt
+    End if
+    Set ecnt hdr to result of vm u32 with (img, cur)
+    Increase cur by 4
+    Repeat ecnt hdr times
+        Increase cur by 8
+        Set enlen to result of vm u32 with (img, cur)
+        Increase cur by (4 plus enlen)
+        Set vcnt hdr to result of vm u32 with (img, cur)
+        Increase cur by 4
+        Repeat vcnt hdr times
+            Set vnlen to result of vm u32 with (img, cur)
+            Increase cur by (4 plus vnlen)
+        End repeat
+    End repeat
+End if
 Set pos nodes to 0
 
 # Decoded AST node arena (1-based node_id)
@@ -728,16 +1120,13 @@ While length of dk kind is greater than 0
                 Halt
             End if
             # Read result type (0 allowed)
-            If cur is greater than total bytes
-                Say "FLOWVM_ERR:F4001:Truncated bytecode"
-                Halt
-            End if
-            Set drty to item cur of img
-            Increase cur by 1
-            If drty is greater than 10 or (ver is 1 and drty is greater than 5)
+            Set dtr to result of vm read ty with (img, cur, total bytes, ver)
+            If item 1 of dtr is below 0
                 Say "FLOWVM_ERR:F4001:Invalid type"
                 Halt
             End if
+            Set drty to item 1 of dtr
+            Set cur to item 2 of dtr
             # Read param count
             If cur plus 3 is greater than total bytes
                 Say "FLOWVM_ERR:F4001:Truncated bytecode"
@@ -778,16 +1167,13 @@ While length of dk kind is greater than 0
                     Halt
                 End if
                 Append pname to seen params
-                If cur is greater than total bytes
-                    Say "FLOWVM_ERR:F4001:Truncated bytecode"
-                    Halt
-                End if
-                Set pty to item cur of img
-                Increase cur by 1
-                If pty is 0 or pty is greater than 10 or (ver is 1 and pty is greater than 5)
+                Set ptr to result of vm read ty with (img, cur, total bytes, ver)
+                If item 1 of ptr is at most 0
                     Say "FLOWVM_ERR:F4001:Invalid type"
                     Halt
                 End if
+                Set pty to item 1 of ptr
+                Set cur to item 2 of ptr
                 Append pname to param names
                 Append pty to param tys
                 Increase pi by 1
@@ -1016,16 +1402,13 @@ While length of dk kind is greater than 0
                 Say "FLOWVM_ERR:F4001:Invalid symbol"
                 Halt
             End if
-            If cur is greater than total bytes
-                Say "FLOWVM_ERR:F4001:Truncated bytecode"
-                Halt
-            End if
-            Set vty to item cur of img
-            Increase cur by 1
-            If vty is 0 or vty is greater than 10 or (ver is 1 and vty is greater than 5)
+            Set str to result of vm read ty with (img, cur, total bytes, ver)
+            If item 1 of str is at most 0
                 Say "FLOWVM_ERR:F4001:Invalid type"
                 Halt
             End if
+            Set vty to item 1 of str
+            Set cur to item 2 of str
             Increase dec fid seq by 1
             Set sfid to dec fid seq
             Append "STMT_FINISH" to dk kind
@@ -1337,6 +1720,99 @@ While length of dk kind is greater than 0
             Append 0 to dk vf
             Append 0 to dk vg
             Append "" to dk vs
+        Otherwise if sop is 46 and ver is at least 3
+            Set nlen to result of vm u32 with (img, cur)
+            Increase cur by 4
+            Set vname to result of vm read str with (img, cur, nlen)
+            Increase cur by nlen
+            Increase dec fid seq by 1
+            Set sfid to dec fid seq
+            Append "STMT_FINISH" to dk kind
+            Append sfid to dk va
+            Append da to dk vb
+            Append 46 to dk vc
+            Append 0 to dk vd
+            Append 0 to dk ve
+            Append 0 to dk vf
+            Append 0 to dk vg
+            Append vname to dk vs
+            Append "EXPR" to dk kind
+            Append sfid to dk va
+            Append 0 to dk vb
+            Append 0 to dk vc
+            Append 0 to dk vd
+            Append 0 to dk ve
+            Append 0 to dk vf
+            Append 0 to dk vg
+            Append "" to dk vs
+            Append "EXPR" to dk kind
+            Append sfid to dk va
+            Append 0 to dk vb
+            Append 0 to dk vc
+            Append 0 to dk vd
+            Append 0 to dk ve
+            Append 0 to dk vf
+            Append 0 to dk vg
+            Append "" to dk vs
+        Otherwise if sop is 47 and ver is at least 3
+            Set nlen to result of vm u32 with (img, cur)
+            Increase cur by 4
+            Set vname to result of vm read str with (img, cur, nlen)
+            Increase cur by nlen
+            Increase dec fid seq by 1
+            Set sfid to dec fid seq
+            Append "STMT_FINISH" to dk kind
+            Append sfid to dk va
+            Append da to dk vb
+            Append 47 to dk vc
+            Append 0 to dk vd
+            Append 0 to dk ve
+            Append 0 to dk vf
+            Append 0 to dk vg
+            Append vname to dk vs
+            Append "EXPR" to dk kind
+            Append sfid to dk va
+            Append 0 to dk vb
+            Append 0 to dk vc
+            Append 0 to dk vd
+            Append 0 to dk ve
+            Append 0 to dk vf
+            Append 0 to dk vg
+            Append "" to dk vs
+        Otherwise if sop is 51 and ver is at least 3
+            Set nlen to result of vm u32 with (img, cur)
+            Increase cur by 4
+            Set vname to result of vm read str with (img, cur, nlen)
+            Increase cur by nlen
+            Increase dec fid seq by 1
+            Set sfid to dec fid seq
+            Append "STMT_FINISH" to dk kind
+            Append sfid to dk va
+            Append da to dk vb
+            Append 51 to dk vc
+            Append 0 to dk vd
+            Append 0 to dk ve
+            Append 0 to dk vf
+            Append 0 to dk vg
+            Append vname to dk vs
+            Append "BLK" to dk kind
+            Append sfid to dk va
+            Append (dc plus 1) to dk vb
+            Append (dd plus 1) to dk vc
+            Append de to dk vd
+            Append df to dk ve
+            Append 0 to dk vf
+            Append 0 to dk vg
+            Append "" to dk vs
+            Append "EXPR" to dk kind
+            Append sfid to dk va
+            Append 0 to dk vb
+            Append 0 to dk vc
+            Append 0 to dk vd
+            Append 0 to dk ve
+            Append 0 to dk vf
+            Append 0 to dk vg
+            Append "" to dk vs
         Otherwise
             Say "FLOWVM_ERR:F4001:Unknown instruction"
             Halt
@@ -1440,20 +1916,20 @@ While length of dk kind is greater than 0
             Append 0 to n vc
             Append 0 to n num
             Append "" to n str
-        Otherwise if dc is 33 or dc is 44
+        Otherwise if dc is 33 or dc is 44 or dc is 47
             Append dc to n op
             Append item 1 of kids to n va
             Append dd to n vb
             Append 0 to n vc
             Append 0 to n num
             Append ds to n str
-        Otherwise if dc is 36 or dc is 37
+        Otherwise if dc is 36 or dc is 37 or dc is 46 or dc is 51
             Append dc to n op
             Append item 1 of kids to n va
             Append item 2 of kids to n vb
             Append 0 to n vc
             Append 0 to n num
-            Append "" to n str
+            Append ds to n str
         Otherwise if dc is 35 or dc is 38
             Set lstart to (length of n kids) plus 1
             Set lcnt to length of kids
@@ -1624,16 +2100,13 @@ While length of dk kind is greater than 0
                 Increase ai by 1
             End while
         Otherwise if eop is 9 and ver is at least 2
-            If cur is greater than total bytes
-                Say "FLOWVM_ERR:F4001:Truncated bytecode"
-                Halt
-            End if
-            Set ety to item cur of img
-            Increase cur by 1
-            If ety is below 1 or ety is greater than 5
+            Set etr to result of vm read ty with (img, cur, total bytes, ver)
+            If item 1 of etr is at most 0
                 Say "FLOWVM_ERR:F4001:Invalid element type"
                 Halt
             End if
+            Set ety to item 1 of etr
+            Set cur to item 2 of etr
             If cur plus 3 is greater than total bytes
                 Say "FLOWVM_ERR:F4001:Truncated bytecode"
                 Halt
@@ -1668,7 +2141,7 @@ While length of dk kind is greater than 0
                 Append "" to dk vs
                 Increase ai by 1
             End while
-        Otherwise if (eop is 10 or eop is 12) and ver is at least 2
+        Otherwise if (eop is 10 or eop is 12 or eop is 13 or eop is 14) and ver is at least 2
             Increase dec fid seq by 1
             Set efid to dec fid seq
             Append "EXPR_FINISH" to dk kind
@@ -1698,13 +2171,13 @@ While length of dk kind is greater than 0
             Append 0 to dk vf
             Append 0 to dk vg
             Append "" to dk vs
-        Otherwise if eop is 11 and ver is at least 2
+        Otherwise if (eop is 11 or eop is 15) and ver is at least 2
             Increase dec fid seq by 1
             Set efid to dec fid seq
             Append "EXPR_FINISH" to dk kind
             Append efid to dk va
             Append da to dk vb
-            Append 11 to dk vc
+            Append eop to dk vc
             Append 0 to dk vd
             Append 0 to dk ve
             Append 0 to dk vf
@@ -1719,6 +2192,44 @@ While length of dk kind is greater than 0
             Append 0 to dk vf
             Append 0 to dk vg
             Append "" to dk vs
+        Otherwise if eop is 33 and ver is at least 3
+            Set ktr to result of vm read ty with (img, cur, total bytes, ver)
+            If item 1 of ktr is at most 0
+                Say "FLOWVM_ERR:F4001:Invalid map key type"
+                Halt
+            End if
+            Set vtr to result of vm read ty with (img, item 2 of ktr, total bytes, ver)
+            If item 1 of vtr is at most 0
+                Say "FLOWVM_ERR:F4001:Invalid map value type"
+                Halt
+            End if
+            Set cur to item 2 of vtr
+            Set pcnt to result of vm u32 with (img, cur)
+            Increase cur by 4
+            Increase dec fid seq by 1
+            Set efid to dec fid seq
+            Append "EXPR_FINISH" to dk kind
+            Append efid to dk va
+            Append da to dk vb
+            Append 33 to dk vc
+            Append item 1 of vtr to dk vd
+            Append 0 to dk ve
+            Append 0 to dk vf
+            Append 0 to dk vg
+            Append "" to dk vs
+            Set ai to 0
+            While ai is below (pcnt multiplied by 2)
+                Append "EXPR" to dk kind
+                Append efid to dk va
+                Append (db plus 1) to dk vb
+                Append 0 to dk vc
+                Append 0 to dk vd
+                Append 0 to dk ve
+                Append 0 to dk vf
+                Append 0 to dk vg
+                Append "" to dk vs
+                Increase ai by 1
+            End while
         Otherwise if eop is at least 16 and eop is at most 29
             Increase dec fid seq by 1
             Set efid to dec fid seq
@@ -1765,7 +2276,7 @@ While length of dk kind is greater than 0
             End if
             Increase ki by 1
         End while
-        If dc is 8 or dc is 9
+        If dc is 8 or dc is 9 or dc is 33
             Set lstart to (length of n kids) plus 1
             Set lcnt to length of kids
             Set xi to 1
@@ -1779,7 +2290,7 @@ While length of dk kind is greater than 0
             Append dd to n vc
             Append 0 to n num
             Append ds to n str
-        Otherwise if dc is 11 or dc is 18
+        Otherwise if dc is 11 or dc is 15 or dc is 18
             Append dc to n op
             Append item 1 of kids to n va
             Append 0 to n vb
@@ -1855,6 +2366,12 @@ Set v str to list of text ()
 Set lseq to 0
 Set lowner to list of whole number ()
 Set lelem to list of whole number ()
+
+# Map storage (map_id -> sequence of (key_vid, val_vid))
+Set mseq to 0
+Set mowner to list of whole number ()
+Set mkey to list of whole number ()
+Set mval to list of whole number ()
 
 # Frame-scoped variable bindings (append-only log, scan backwards for latest)
 Set env fid to list of whole number ()
@@ -1996,11 +2513,19 @@ While length of ex kind is greater than 0
                 Increase stdin cur by 1
             End if
             If vty is 1
+                If not result of vm valid int with (raw line)
+                    Say "FLOWVM_ERR:F3006:Invalid whole number input"
+                    Halt
+                End if
                 Append 1 to v tag
                 Append result of vm parse int with (raw line) to v int
                 Append 0.0 to v dec
                 Append "" to v str
             Otherwise if vty is 2
+                If not result of vm valid dec with (raw line)
+                    Say "FLOWVM_ERR:F3006:Invalid decimal input"
+                    Halt
+                End if
                 Append 2 to v tag
                 Append 0 to v int
                 Append result of vm parse dec with (raw line) to v dec
@@ -2118,7 +2643,7 @@ While length of ex kind is greater than 0
                 Set ex vd to result of vm pop int with (ex vd)
                 Set ex ve to result of vm pop int with (ex ve)
                 Set ex vs to result of vm pop str with (ex vs)
-                If uk is "REP_ITER" or uk is "WHL_TEST"
+                If uk is "REP_ITER" or uk is "WHL_TEST" or uk is "FOREACH_ITER"
                     Break
                 End if
             End while
@@ -2127,7 +2652,7 @@ While length of ex kind is greater than 0
             While length of ex kind is greater than 0
                 Set utop to length of ex kind
                 Set uk to item utop of ex kind
-                If uk is "REP_ITER" or uk is "WHL_TEST"
+                If uk is "REP_ITER" or uk is "WHL_TEST" or uk is "FOREACH_ITER"
                     Break
                 End if
                 Set ex kind to result of vm pop str with (ex kind)
@@ -2144,6 +2669,58 @@ While length of ex kind is greater than 0
         Otherwise if sop is 44
             Append "APPEND_POST" to ex kind
             Append 0 to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append item ea of n str to ex vs
+            Append "EXPR" to ex kind
+            Append item ea of n va to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+        Otherwise if sop is 46
+            Append "SET_ENTRY_POST" to ex kind
+            Append 0 to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append item ea of n str to ex vs
+            Append "EXPR" to ex kind
+            Append item ea of n vb to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+            Append "EXPR" to ex kind
+            Append item ea of n va to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+        Otherwise if sop is 47
+            Append "REM_ENTRY_POST" to ex kind
+            Append 0 to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append item ea of n str to ex vs
+            Append "EXPR" to ex kind
+            Append item ea of n va to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+        Otherwise if sop is 51
+            Append "FOREACH_INIT" to ex kind
+            Append item ea of n vb to ex va
             Append 0 to ex vb
             Append 0 to ex vc
             Append 0 to ex vd
@@ -2180,8 +2757,7 @@ While length of ex kind is greater than 0
         Otherwise if vt is 5
             Say "nothing"
         Otherwise
-            Say "FLOWVM_ERR:F3001:Cannot display list directly"
-            Halt
+            Say result of vm fmt val with (vid, v tag, v int, v dec, v str, lowner, lelem, mowner, mkey, mval)
         End if
     Otherwise if ek is "STORE_POST"
         If length of vst is below 1
@@ -2198,8 +2774,7 @@ While length of ex kind is greater than 0
             Append (item vid of v int) divided by 1 to v dec
             Append "" to v str
             Set vid to length of v tag
-        Otherwise if vt is at least 6
-            # Copy list under fresh list_id for value semantics
+        Otherwise if (vt is at least 6 and vt is at most 10) or vt is 12
             Set old lid to item vid of v int
             Increase lseq by 1
             Set lidcur to lseq
@@ -2214,6 +2789,25 @@ While length of ex kind is greater than 0
             End while
             Append vt to v tag
             Append lidcur to v int
+            Append 0.0 to v dec
+            Append "" to v str
+            Set vid to length of v tag
+        Otherwise if vt is 13
+            Set old mid to item vid of v int
+            Increase mseq by 1
+            Set midcur to mseq
+            Set mi to 1
+            Set mlim to length of mowner
+            While mi is at most mlim
+                If item mi of mowner is old mid
+                    Append midcur to mowner
+                    Append item mi of mkey to mkey
+                    Append item mi of mval to mval
+                End if
+                Increase mi by 1
+            End while
+            Append 13 to v tag
+            Append midcur to v int
             Append 0.0 to v dec
             Append "" to v str
             Set vid to length of v tag
@@ -2254,6 +2848,202 @@ While length of ex kind is greater than 0
         End if
         Append lid to lowner
         Append elem vid to lelem
+    Otherwise if ek is "SET_ENTRY_POST"
+        Set vvid to item (length of vst) of vst
+        Set vst to result of vm pop int with (vst)
+        Set kvid to item (length of vst) of vst
+        Set vst to result of vm pop int with (vst)
+        Set cur cf to item (length of cf id stk) of cf id stk
+        Set mvid to 0
+        Set ei to length of env fid
+        While ei is at least 1
+            If item ei of env fid is cur cf and item ei of env name is es
+                Set mvid to item ei of env val
+                Break
+            End if
+            Decrease ei by 1
+        End while
+        Set old mid to item mvid of v int
+        Increase mseq by 1
+        Set new mid to mseq
+        Set replaced to false
+        Set mi to 1
+        Set mlim to length of mowner
+        While mi is at most mlim
+            If item mi of mowner is old mid
+                If result of vm val eq with (item mi of mkey, kvid, v tag, v int, v dec, v str)
+                    Append new mid to mowner
+                    Append kvid to mkey
+                    Append vvid to mval
+                    Set replaced to true
+                Otherwise
+                    Append new mid to mowner
+                    Append item mi of mkey to mkey
+                    Append item mi of mval to mval
+                End if
+            End if
+            Increase mi by 1
+        End while
+        If not replaced
+            Append new mid to mowner
+            Append kvid to mkey
+            Append vvid to mval
+        End if
+        Append 13 to v tag
+        Append new mid to v int
+        Append 0.0 to v dec
+        Append "" to v str
+        Append cur cf to env fid
+        Append es to env name
+        Append (length of v tag) to env val
+    Otherwise if ek is "REM_ENTRY_POST"
+        Set kvid to item (length of vst) of vst
+        Set vst to result of vm pop int with (vst)
+        Set cur cf to item (length of cf id stk) of cf id stk
+        Set mvid to 0
+        Set ei to length of env fid
+        While ei is at least 1
+            If item ei of env fid is cur cf and item ei of env name is es
+                Set mvid to item ei of env val
+                Break
+            End if
+            Decrease ei by 1
+        End while
+        Set old mid to item mvid of v int
+        Increase mseq by 1
+        Set new mid to mseq
+        Set mi to 1
+        Set mlim to length of mowner
+        While mi is at most mlim
+            If item mi of mowner is old mid
+                If not result of vm val eq with (item mi of mkey, kvid, v tag, v int, v dec, v str)
+                    Append new mid to mowner
+                    Append item mi of mkey to mkey
+                    Append item mi of mval to mval
+                End if
+            End if
+            Increase mi by 1
+        End while
+        Append 13 to v tag
+        Append new mid to v int
+        Append 0.0 to v dec
+        Append "" to v str
+        Append cur cf to env fid
+        Append es to env name
+        Append (length of v tag) to env val
+    Otherwise if ek is "FOREACH_INIT"
+        Set ivid to item (length of vst) of vst
+        Set vst to result of vm pop int with (vst)
+        Set ivt to item ivid of v tag
+        Increase lseq by 1
+        Set snap lid to lseq
+        Set snap cnt to 0
+        If (ivt is at least 6 and ivt is at most 10) or ivt is 12
+            Set src lid to item ivid of v int
+            Set li to 1
+            Set llim to length of lowner
+            While li is at most llim
+                If item li of lowner is src lid
+                    Append snap lid to lowner
+                    Append item li of lelem to lelem
+                    Increase snap cnt by 1
+                End if
+                Increase li by 1
+            End while
+        Otherwise if ivt is 13
+            Set src mid to item ivid of v int
+            Set ks to list of whole number ()
+            Set mi to 1
+            Set mlim to length of mowner
+            While mi is at most mlim
+                If item mi of mowner is src mid
+                    Append item mi of mkey to ks
+                End if
+                Increase mi by 1
+            End while
+            Set n to length of ks
+            Set used to list of whole number ()
+            Set i to 1
+            While i is at most n
+                Append 0 to used
+                Increase i by 1
+            End while
+            Repeat n times
+                Set best to 0
+                Set j to 1
+                While j is at most n
+                    If item j of used is 0
+                        If best is 0 or result of vm val lt with (item j of ks, item best of ks, v tag, v int, v dec, v str)
+                            Set best to j
+                        End if
+                    End if
+                    Increase j by 1
+                End while
+                If best is 0
+                    Break
+                End if
+                Set nused to list of whole number ()
+                Set j to 1
+                While j is at most n
+                    If j is best
+                        Append 1 to nused
+                    Otherwise
+                        Append item j of used to nused
+                    End if
+                    Increase j by 1
+                End while
+                Set used to nused
+                Append snap lid to lowner
+                Append item best of ks to lelem
+                Increase snap cnt by 1
+            End repeat
+        End if
+        If snap cnt is greater than 0
+            Append "FOREACH_ITER" to ex kind
+            Append ea to ex va
+            Append snap lid to ex vb
+            Append 1 to ex vc
+            Append snap cnt to ex vd
+            Append 0 to ex ve
+            Append es to ex vs
+        End if
+    Otherwise if ek is "FOREACH_ITER"
+        If ec is at most ed
+            If ec is below ed
+                Append "FOREACH_ITER" to ex kind
+                Append ea to ex va
+                Append eb to ex vb
+                Append (ec plus 1) to ex vc
+                Append ed to ex vd
+                Append 0 to ex ve
+                Append es to ex vs
+            End if
+            Set seen to 0
+            Set elem vid to 0
+            Set li to 1
+            Set llim to length of lowner
+            While li is at most llim
+                If item li of lowner is eb
+                    Increase seen by 1
+                    If seen is ec
+                        Set elem vid to item li of lelem
+                        Break
+                    End if
+                End if
+                Increase li by 1
+            End while
+            Set cur cf to item (length of cf id stk) of cf id stk
+            Append cur cf to env fid
+            Append es to env name
+            Append elem vid to env val
+            Append "BLK" to ex kind
+            Append ea to ex va
+            Append 1 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+        End if
     Otherwise if ek is "IF_TRY"
         Set lstart to item ea of n va
         Set lcnt to item ea of n vb
@@ -2629,6 +3419,64 @@ While length of ex kind is greater than 0
             Append 0 to ex vd
             Append 0 to ex ve
             Append "" to ex vs
+        Otherwise if eop is 13 or eop is 14
+            If eop is 13
+                Append "MAP_GET_POST" to ex kind
+            Otherwise
+                Append "MAP_HAS_POST" to ex kind
+            End if
+            Append 0 to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+            Append "EXPR" to ex kind
+            Append item ea of n vb to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+            Append "EXPR" to ex kind
+            Append item ea of n va to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+        Otherwise if eop is 15
+            Append "COUNT_POST" to ex kind
+            Append 0 to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+            Append "EXPR" to ex kind
+            Append item ea of n va to ex va
+            Append 0 to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+        Otherwise if eop is 33
+            Append "MAP_BUILD" to ex kind
+            Append item ea of n vc to ex va
+            Append item ea of n vb to ex vb
+            Append 0 to ex vc
+            Append 0 to ex vd
+            Append 0 to ex ve
+            Append "" to ex vs
+            If item ea of n vb is greater than 0
+                Append "LIST_ELEMS" to ex kind
+                Append item ea of n vc to ex va
+                Append item ea of n va to ex vb
+                Append item ea of n vb to ex vc
+                Append 1 to ex vd
+                Append 0 to ex ve
+                Append "" to ex vs
+            End if
         Otherwise if eop is 12
             Append "BYTE_POST" to ex kind
             Append 0 to ex va
@@ -2766,8 +3614,137 @@ While length of ex kind is greater than 0
             Set vst to result of vm pop int with (vst)
             Increase ei by 1
         End while
-        Append (ea plus 5) to v tag
+        If ea is at most 5
+            Append (ea plus 5) to v tag
+        Otherwise
+            Append 12 to v tag
+        End if
         Append lidcur to v int
+        Append 0.0 to v dec
+        Append "" to v str
+        Append (length of v tag) to vst
+    Otherwise if ek is "MAP_BUILD"
+        Increase mseq by 1
+        Set midcur to mseq
+        Set base idx to (length of vst) minus eb
+        Set ei to 1
+        While ei is at most eb
+            Set kvid to item (base idx plus ei) of vst
+            Set vvid to item (base idx plus ei plus 1) of vst
+            If ea is 2 and item vvid of v tag is 1
+                Append 2 to v tag
+                Append 0 to v int
+                Append (item vvid of v int) divided by 1 to v dec
+                Append "" to v str
+                Set vvid to length of v tag
+            End if
+            Set mi to 1
+            Set mlim to length of mowner
+            Set dup to false
+            While mi is at most mlim
+                If item mi of mowner is midcur and result of vm val eq with (item mi of mkey, kvid, v tag, v int, v dec, v str)
+                    Set dup to true
+                    Break
+                End if
+                Increase mi by 1
+            End while
+            If dup
+                Increase mseq by 1
+                Set nmid to mseq
+                Set mi to 1
+                While mi is at most mlim
+                    If item mi of mowner is midcur
+                        If result of vm val eq with (item mi of mkey, kvid, v tag, v int, v dec, v str)
+                            Append nmid to mowner
+                            Append kvid to mkey
+                            Append vvid to mval
+                        Otherwise
+                            Append nmid to mowner
+                            Append item mi of mkey to mkey
+                            Append item mi of mval to mval
+                        End if
+                    End if
+                    Increase mi by 1
+                End while
+                Set midcur to nmid
+            Otherwise
+                Append midcur to mowner
+                Append kvid to mkey
+                Append vvid to mval
+            End if
+            Increase ei by 2
+        End while
+        Set ei to 1
+        While ei is at most eb
+            Set vst to result of vm pop int with (vst)
+            Increase ei by 1
+        End while
+        Append 13 to v tag
+        Append midcur to v int
+        Append 0.0 to v dec
+        Append "" to v str
+        Append (length of v tag) to vst
+    Otherwise if ek is "MAP_GET_POST" or ek is "MAP_HAS_POST"
+        Set mvid to item (length of vst) of vst
+        Set vst to result of vm pop int with (vst)
+        Set kvid to item (length of vst) of vst
+        Set vst to result of vm pop int with (vst)
+        Set mid to item mvid of v int
+        Set found vid to 0
+        Set mi to 1
+        Set mlim to length of mowner
+        While mi is at most mlim
+            If item mi of mowner is mid and result of vm val eq with (item mi of mkey, kvid, v tag, v int, v dec, v str)
+                Set found vid to item mi of mval
+                Break
+            End if
+            Increase mi by 1
+        End while
+        If ek is "MAP_HAS_POST"
+            Set bv to 0
+            If found vid is not 0
+                Set bv to 1
+            End if
+            Append 4 to v tag
+            Append bv to v int
+            Append 0.0 to v dec
+            Append "" to v str
+            Append (length of v tag) to vst
+        Otherwise
+            If found vid is 0
+                Say "FLOWVM_ERR:F3010:Map key not found"
+                Halt
+            End if
+            Append found vid to vst
+        End if
+    Otherwise if ek is "COUNT_POST"
+        Set vid to item (length of vst) of vst
+        Set vst to result of vm pop int with (vst)
+        Set vt to item vid of v tag
+        Set cnt to 0
+        If vt is 13
+            Set mid to item vid of v int
+            Set mi to 1
+            Set mlim to length of mowner
+            While mi is at most mlim
+                If item mi of mowner is mid
+                    Increase cnt by 1
+                End if
+                Increase mi by 1
+            End while
+        Otherwise if (vt is at least 6 and vt is at most 10) or vt is 12
+            Set lid to item vid of v int
+            Set li to 1
+            Set llim to length of lowner
+            While li is at most llim
+                If item li of lowner is lid
+                    Increase cnt by 1
+                End if
+                Increase li by 1
+            End while
+        End if
+        Append 1 to v tag
+        Append cnt to v int
         Append 0.0 to v dec
         Append "" to v str
         Append (length of v tag) to vst
@@ -2963,16 +3940,28 @@ While length of ex kind is greater than 0
             Set lv to item lvid of v int
             Set rv to item rvid of v int
             If ea is 26
+                If result of vm ovf p with (lv, rv)
+                    Say "FLOWVM_ERR:F3001:Integer overflow"
+                    Halt
+                End if
                 Append 1 to v tag
                 Append (lv plus rv) to v int
                 Append 0.0 to v dec
                 Append "" to v str
             Otherwise if ea is 27
+                If result of vm ovf m with (lv, rv)
+                    Say "FLOWVM_ERR:F3001:Integer overflow"
+                    Halt
+                End if
                 Append 1 to v tag
                 Append (lv minus rv) to v int
                 Append 0.0 to v dec
                 Append "" to v str
             Otherwise if ea is 28
+                If result of vm ovf x with (lv, rv)
+                    Say "FLOWVM_ERR:F3001:Integer overflow"
+                    Halt
+                End if
                 Append 1 to v tag
                 Append (lv multiplied by rv) to v int
                 Append 0.0 to v dec

@@ -16,8 +16,8 @@ cd "$root"
 out="$root/build"
 seed="$root/bootstrap/linux-x86_64/flowc_native"
 
-FLOWC_FLOWB_SIZE=173729
-FLOWVM_FLOWB_SIZE=122031
+FLOWC_FLOWB_SIZE=220863
+FLOWVM_FLOWB_SIZE=166268
 
 fail() { echo "build-and-test.sh: FAIL: $*" >&2; exit 1; }
 note() { echo "build-and-test.sh: $*"; }
