@@ -33,6 +33,40 @@ fi
 rm -rf "$out"
 mkdir -p "$out/bin"
 
+# Portable, byte-exact hex decoder (C99). Some awk versions (e.g. gawk in UTF-8
+# locales, the default on GitHub's ubuntu-latest) turn printf "%c" bytes >= 128
+# into multi-byte UTF-8, which corrupts decoded binaries.
+command -v cc >/dev/null 2>&1 || fail "a C99 compiler (cc) is required"
+cat > "$out/hex2bin.c" <<'EOF'
+#include <stdio.h>
+#include <string.h>
+static int hv(int c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+int main(int argc, char **argv) {
+    static char line[1 << 20];
+    int on = 0, hi = -1;
+    if (argc != 3) return 2;
+    while (fgets(line, sizeof line, stdin)) {
+        size_t n = strlen(line);
+        while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = '\0';
+        if (!on) { if (strcmp(line, argv[1]) == 0) on = 1; continue; }
+        if (strcmp(line, argv[2]) == 0) { on = 0; continue; }
+        for (size_t i = 0; i < n; i++) {
+            int v = hv((unsigned char)line[i]);
+            if (v < 0) continue;
+            if (hi < 0) hi = v;
+            else { putchar((hi << 4) | v); hi = -1; }
+        }
+    }
+    return hi < 0 ? 0 : 1;
+}
+EOF
+cc -std=c99 -O2 -o "$out/hex2bin" "$out/hex2bin.c" || fail "could not build hex decoder"
+
 # native_input MODE FILE -> stdin protocol shared by the native compilers
 native_input() {
     printf '%s\n1\n' "$1"
@@ -40,17 +74,12 @@ native_input() {
     cat "$2"
 }
 
-# hex_to_bin PREFIX : decode PREFIX_BEGIN/PREFIX_END hex block on stdin
+# hex_to_bin PREFIX : decode PREFIX_BEGIN/PREFIX_END hex block on stdin.
+# Done with sed + bash printf '%b' because some awk versions (e.g. gawk in UTF-8
+# locales, the default on GitHub's ubuntu-latest) encode printf "%c" bytes >= 128
+# as multi-byte UTF-8, which corrupts the binary.
 hex_to_bin() {
-    awk -v begin="$1_BEGIN" -v end="$1_END" '
-        BEGIN { h = "0123456789abcdef"; for (i = 0; i < 16; i++) hv[substr(h, i + 1, 1)] = i }
-        $0 == begin { on = 1; next }
-        $0 == end { on = 0; next }
-        on && NF {
-            n = length($0)
-            for (i = 1; i <= n; i += 2) printf "%c", hv[substr($0, i, 1)] * 16 + hv[substr($0, i + 1, 1)]
-        }
-    '
+    "$out/hex2bin" "$1_BEGIN" "$1_END"
 }
 
 has_marker() { grep -q "^$2\$" "$1"; }
@@ -73,18 +102,7 @@ clean_env "$seed" < "$out/fn_in.txt" > "$out/s1.hex" 2> "$out/s1.err" || fail "s
 has_marker "$out/s1.hex" FLOW_ELF_HEX_BEGIN || fail "seed produced no ELF output"
 hex_to_bin FLOW_ELF_HEX < "$out/s1.hex" > "$out/flowc_native_s1"
 chmod +x "$out/flowc_native_s1"
-cmp -s "$seed" "$out/flowc_native_s1" || fail "seed != s1 ($(bytes "$out/flowc_native_s1") bytes)"
-note "  s1: $(bytes "$out/flowc_native_s1") bytes, $(ls -l "$out/flowc_native_s1" | cut -c1-10), $(od -An -tx1 -N4 "$out/flowc_native_s1" | tr -s ' ')"
-if command -v df >/dev/null 2>&1; then df -P "$out" | tail -n 1 | sed 's/^/  df: /'; mount 2>/dev/null | grep -F " $(df -P "$out" | tail -n 1 | awk '{print $6}') " | sed 's/^/  mount: /' || true; fi
-set +e
-clean_env "$out/flowc_native_s1" < "$out/fn_in.txt" > "$out/s2.hex" 2> "$out/s2.err"
-rc=$?
-set -e
-if [ "$rc" -ne 0 ]; then
-    echo "build-and-test.sh: s1 exit status $rc; stderr:" >&2; cat "$out/s2.err" >&2
-    "$out/flowc_native_s1" < /dev/null > /dev/null 2> "$out/s2b.err"; echo "build-and-test.sh: direct run status $?; stderr: $(cat "$out/s2b.err")" >&2
-    fail "s1 failed to build s2"
-fi
+clean_env "$out/flowc_native_s1" < "$out/fn_in.txt" > "$out/s2.hex" 2> "$out/s2.err" || fail "s1 failed to build s2"
 hex_to_bin FLOW_ELF_HEX < "$out/s2.hex" > "$out/flowc_native_s2"
 chmod +x "$out/flowc_native_s2"
 cmp -s "$seed" "$out/flowc_native_s1" || fail "seed != s1"
