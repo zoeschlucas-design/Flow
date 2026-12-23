@@ -1,0 +1,35 @@
+# Repeat, While, Stop repeating, and Skip to next
+Repeat three times
+    Say "Hello from Flow"
+End repeat
+
+Set countdown to 3
+While countdown is greater than 0
+    Say countdown
+    Decrease countdown by 1
+End while
+Say "Liftoff!"
+
+Set total to 0
+Set i to 0
+While i is below 10
+    Increase i by 1
+    If i is 2
+        Skip to next
+    End if
+    If i is 5
+        Stop repeating
+    End if
+    Add i to total
+End while
+Say "Total of 1, 3, and 4: " followed by total
+
+Set row to 1
+While row is at most 3
+    Set line to ""
+    Repeat row times
+        Set line to line followed by "*"
+    End repeat
+    Say line
+    Increase row by 1
+End while

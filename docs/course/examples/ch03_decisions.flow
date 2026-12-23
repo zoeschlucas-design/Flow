@@ -1,0 +1,30 @@
+# Decisions with If, Otherwise if, and Otherwise
+Set score to 82
+
+If score is at least 90
+    Say "Grade: A"
+Otherwise if score is at least 80
+    Say "Grade: B"
+Otherwise if score is at least 70
+    Say "Grade: C"
+Otherwise
+    Say "Grade: keep practicing"
+End if
+
+Set age to 30
+If age is at least 18 and age is at most 65
+    Say "Working age"
+End if
+
+Set raining to false
+If not raining or score is 100
+    Say "Go outside"
+End if
+
+Set reply to "yes"
+If reply is "yes"
+    Say "You said yes"
+End if
+If reply is not "no"
+    Say "You did not say no"
+End if
