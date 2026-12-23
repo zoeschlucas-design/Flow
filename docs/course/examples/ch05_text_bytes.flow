@@ -1,0 +1,42 @@
+# Inspecting text with length of and byte N of
+Set word to "Flow"
+Say "Bytes in word: " followed by length of word
+Say "First byte: " followed by byte 1 of word
+
+# Count vowels by checking each byte
+Set phrase to "Learning Flow is fun"
+Set vowels to 0
+Set i to 1
+While i is at most length of phrase
+    Set b to byte i of phrase
+    If b is 97 or b is 101 or b is 105 or b is 111 or b is 117
+        Increase vowels by 1
+    End if
+    Increase i by 1
+End while
+Say "Lowercase vowels: " followed by vowels
+
+# Build reversed text byte by byte
+Set reversed to ""
+Set j to length of word
+While j is at least 1
+    Set reversed to reversed followed by result of ascii char with (byte j of word)
+    Decrease j by 1
+End while
+Say "Reversed: " followed by reversed
+
+Define ascii char with b as whole number returning text
+    If b is 70
+        Return "F"
+    End if
+    If b is 108
+        Return "l"
+    End if
+    If b is 111
+        Return "o"
+    End if
+    If b is 119
+        Return "w"
+    End if
+    Return "?"
+End definition

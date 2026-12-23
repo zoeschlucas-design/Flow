@@ -1,0 +1,29 @@
+# Lists: create, copy, append, index, and length
+Set names to list of text ("Ada", "Jo")
+Set original names to names
+Append "Lee" to names
+Say "Names now: " followed by length of names
+Say "Original copy: " followed by length of original names
+Say "Third name: " followed by item 3 of names
+
+# Walk through a list with an index (Flow counts from 1)
+Set scores to list of whole number (88, 92, 79, 95)
+Set total to 0
+Set best to item 1 of scores
+Set i to 1
+While i is at most length of scores
+    Add item i of scores to total
+    If item i of scores is greater than best
+        Set best to item i of scores
+    End if
+    Increase i by 1
+End while
+Say "Total score: " followed by total
+Say "Best score: " followed by best
+Say "Average score: " followed by (total divided by length of scores)
+
+# An empty list has a type but no items yet
+Set todo to list of text ()
+Say "Todo items: " followed by length of todo
+Append "Write Flow code" to todo
+Say "Todo items: " followed by length of todo
