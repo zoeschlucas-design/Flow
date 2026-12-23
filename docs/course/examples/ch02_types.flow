@@ -1,0 +1,12 @@
+# Whole numbers, decimals, text, and booleans
+Set age to 28
+Set account balance as a decimal to 100
+Increase account balance by 19.99
+Set greeting to "Hello, Flow!"
+Set learning to true
+
+Say "Age: " followed by age
+Say "Balance: " followed by account balance
+Say greeting
+Say "Learning: " followed by learning
+Say "Nothing looks like: " followed by nothing

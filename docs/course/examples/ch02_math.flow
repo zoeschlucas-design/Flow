@@ -1,0 +1,14 @@
+# Arithmetic with words
+Say 2 plus 3 multiplied by 4
+Say (2 plus 3) multiplied by 4
+Say 7 divided by 2
+Say 10 divided by 4
+Say "Total: " followed by (2 plus 3)
+
+Set price as a decimal to 100
+Divide price by 8
+Say "Price after dividing by 8: " followed by price
+
+Set boxes to 4
+Multiply boxes by 3
+Say "Boxes: " followed by boxes

@@ -1,0 +1,5 @@
+# Reading answers from the user
+Ask "What is your name?" and save the answer as name
+Ask "How many hours did you work?" and save the answer as hours worked as a whole number
+Say "Hello, " followed by name
+Say "You earned " followed by (hours worked multiplied by 19)
