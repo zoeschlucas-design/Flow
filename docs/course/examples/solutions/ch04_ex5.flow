@@ -1,0 +1,7 @@
+Define power with base as whole number and exponent as whole number returning whole number
+    If exponent is 0
+        Return 1
+    End if
+    Return base multiplied by result of power with (base, exponent minus 1)
+End definition
+Say result of power with (2, 10)

@@ -1,0 +1,189 @@
+# Capstone 1: CLI Expense Tracker
+# Input: a starting budget, then expense lines "category amount", ending with "done 0".
+
+Ask "Starting budget?" and save the answer as budget as a decimal
+Set categories to list of text ()
+Set amounts to list of decimal ()
+Set spent to 0.0
+Set reading to true
+
+While reading
+    Ask "Expense (category amount, or done 0):" and save the answer as line
+    # Split the line at the first space
+    Set space pos to 0
+    Set i to 1
+    While i is at most length of line
+        If byte i of line is 32
+            Set space pos to i
+            Stop repeating
+        End if
+        Increase i by 1
+    End while
+    If space pos is 0
+        Say "Skipped a line without a space."
+        Skip to next
+    End if
+    Set category to result of slice str with (line, 1, space pos minus 1)
+    Set amount chars to result of slice str with (line, space pos plus 1, length of line)
+    If category is "done"
+        Set reading to false
+        Skip to next
+    End if
+    Set amount to result of parse amount with (amount chars)
+    Append category to categories
+    Append amount to amounts
+    Add amount to spent
+    Say "Added " followed by category followed by ": " followed by amount
+End while
+
+Say "--- Report ---"
+Set k to 1
+While k is at most length of categories
+    Say item k of categories followed by " = " followed by item k of amounts
+    Increase k by 1
+End while
+Say "Expenses: " followed by length of categories
+Say "Total spent: " followed by spent
+Set left over to budget minus spent
+Say "Remaining: " followed by left over
+If left over is below 0
+    Say "Over budget!"
+Otherwise if spent is at least budget multiplied by 0.8
+    Say "Careful: you used at least 80% of your budget."
+Otherwise
+    Say "On track."
+End if
+
+Define slice str with s as text and start as whole number and finish as whole number returning text
+    # Uses byte values through ascii char lookups for common characters
+    Set out to ""
+    Set p to start
+    While p is at most finish and p is at most length of s
+        Set out to out followed by result of ascii char with (byte p of s)
+        Increase p by 1
+    End while
+    Return out
+End definition
+
+Define ascii char with b as whole number returning text
+    If b is 32
+        Return " "
+    End if
+    If b is at least 48 and b is at most 57
+        If b is 48
+            Return "0"
+        Otherwise if b is 49
+            Return "1"
+        Otherwise if b is 50
+            Return "2"
+        Otherwise if b is 51
+            Return "3"
+        Otherwise if b is 52
+            Return "4"
+        Otherwise if b is 53
+            Return "5"
+        Otherwise if b is 54
+            Return "6"
+        Otherwise if b is 55
+            Return "7"
+        Otherwise if b is 56
+            Return "8"
+        Otherwise
+            Return "9"
+        End if
+    End if
+    If b is 46
+        Return "."
+    End if
+    If b is at least 97 and b is at most 122
+        Return result of lower letter with (b)
+    End if
+    Return "?"
+End definition
+
+Define lower letter with b as whole number returning text
+    Set letters to "abcdefghijklmnopqrstuvwxyz"
+    Return result of slice letter with (letters, b minus 96)
+End definition
+
+Define slice letter with s as text and n as whole number returning text
+    If n is 1
+        Return "a"
+    Otherwise if n is 2
+        Return "b"
+    Otherwise if n is 3
+        Return "c"
+    Otherwise if n is 4
+        Return "d"
+    Otherwise if n is 5
+        Return "e"
+    Otherwise if n is 6
+        Return "f"
+    Otherwise if n is 7
+        Return "g"
+    Otherwise if n is 8
+        Return "h"
+    Otherwise if n is 9
+        Return "i"
+    Otherwise if n is 10
+        Return "j"
+    Otherwise if n is 11
+        Return "k"
+    Otherwise if n is 12
+        Return "l"
+    Otherwise if n is 13
+        Return "m"
+    Otherwise if n is 14
+        Return "n"
+    Otherwise if n is 15
+        Return "o"
+    Otherwise if n is 16
+        Return "p"
+    Otherwise if n is 17
+        Return "q"
+    Otherwise if n is 18
+        Return "r"
+    Otherwise if n is 19
+        Return "s"
+    Otherwise if n is 20
+        Return "t"
+    Otherwise if n is 21
+        Return "u"
+    Otherwise if n is 22
+        Return "v"
+    Otherwise if n is 23
+        Return "w"
+    Otherwise if n is 24
+        Return "x"
+    Otherwise if n is 25
+        Return "y"
+    End if
+    Return "z"
+End definition
+
+Define parse amount with s as text returning decimal
+    Set int part to 0
+    Set frac part to 0
+    Set frac digits to 0
+    Set after dot to false
+    Set p to 1
+    While p is at most length of s
+        Set b to byte p of s
+        If b is 46
+            Set after dot to true
+        Otherwise if b is at least 48 and b is at most 57
+            If after dot
+                Set frac part to frac part multiplied by 10 plus (b minus 48)
+                Increase frac digits by 1
+            Otherwise
+                Set int part to int part multiplied by 10 plus (b minus 48)
+            End if
+        End if
+        Increase p by 1
+    End while
+    Set scale to 1
+    Repeat frac digits times
+        Multiply scale by 10
+    End repeat
+    Return int part plus (frac part divided by scale)
+End definition

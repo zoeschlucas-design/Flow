@@ -1,0 +1,10 @@
+Set phrase to "hello little llama"
+Set count to 0
+Set i to 1
+While i is at most length of phrase
+    If byte i of phrase is 108
+        Increase count by 1
+    End if
+    Increase i by 1
+End while
+Say "Letter l count: " followed by count

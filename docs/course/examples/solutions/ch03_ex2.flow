@@ -1,0 +1,5 @@
+Set n to 1
+While n is at most 10
+    Say n
+    Increase n by 1
+End while

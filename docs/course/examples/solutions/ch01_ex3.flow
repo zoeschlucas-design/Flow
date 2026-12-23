@@ -1,0 +1,3 @@
+Set coins to 50
+Decrease coins by 15
+Say "Coins left: " followed by coins

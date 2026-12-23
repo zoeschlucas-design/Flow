@@ -1,0 +1,2 @@
+Ask "Celsius?" and save the answer as celsius as a decimal
+Say "Fahrenheit: " followed by (celsius times 9 divided by 5 plus 32)

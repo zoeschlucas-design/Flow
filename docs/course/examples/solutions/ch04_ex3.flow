@@ -1,0 +1,13 @@
+Define parity check with n as whole number returning boolean
+    Set rest to n
+    While rest is at least 2
+        Subtract 2 from rest
+    End while
+    While rest is at most (0 minus 2)
+        Add 2 to rest
+    End while
+    Return rest is 0
+End definition
+Say result of parity check with (8)
+Say result of parity check with (7)
+Say result of parity check with (0 minus 3)

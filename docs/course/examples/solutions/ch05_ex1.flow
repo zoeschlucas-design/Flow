@@ -1,0 +1,4 @@
+Set foods to list of text ("tacos", "ramen", "pizza")
+Append "pho" to foods
+Say length of foods
+Say item 4 of foods

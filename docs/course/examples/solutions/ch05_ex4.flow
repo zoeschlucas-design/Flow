@@ -1,0 +1,9 @@
+Set keys to list of text ("red", "green", "blue")
+Set values to list of whole number (1, 2, 3)
+Set i to 1
+While i is at most length of keys
+    If item i of keys is "green"
+        Say "green = " followed by item i of values
+    End if
+    Increase i by 1
+End while

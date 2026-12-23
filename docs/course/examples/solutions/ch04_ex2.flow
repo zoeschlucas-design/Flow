@@ -1,0 +1,4 @@
+Define square with n as whole number returning whole number
+    Return n multiplied by n
+End definition
+Say result of square with (9)

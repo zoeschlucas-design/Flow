@@ -1,0 +1,5 @@
+Set multiplier to 1
+Repeat 10 times
+    Say "7 x " followed by multiplier followed by " = " followed by (7 times multiplier)
+    Increase multiplier by 1
+End repeat

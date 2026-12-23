@@ -1,0 +1,7 @@
+Define running sum with n as whole number returning whole number
+    If n is at most 0
+        Return 0
+    End if
+    Return n plus result of running sum with (n minus 1)
+End definition
+Say result of running sum with (10)

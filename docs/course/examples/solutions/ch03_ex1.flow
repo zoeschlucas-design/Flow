@@ -1,0 +1,8 @@
+Set n to 0 minus 4
+If n is greater than 0
+    Say "positive"
+Otherwise if n is below 0
+    Say "negative"
+Otherwise
+    Say "zero"
+End if

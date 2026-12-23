@@ -1,0 +1,10 @@
+Set nums to list of whole number (5, 3, 9, 1)
+Set smallest to item 1 of nums
+Set i to 2
+While i is at most length of nums
+    If item i of nums is below smallest
+        Set smallest to item i of nums
+    End if
+    Increase i by 1
+End while
+Say "Smallest: " followed by smallest

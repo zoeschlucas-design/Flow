@@ -1,0 +1,16 @@
+# Flow Web Canvas Example — a bar chart drawn with JSON-lines canvas commands
+# The browser runtime web/flow-web-runtime.js turns each line into a Canvas2D drawing.
+
+Say "{\"op\":\"dom.create\",\"id\":\"chart\",\"tag\":\"canvas\",\"parent\":\"app\",\"attrs\":{\"width\":320,\"height\":180}}"
+Say "{\"op\":\"canvas.clear\",\"id\":\"chart\",\"color\":\"#090d16\"}"
+
+Set values to list of whole number (3, 7, 5, 9, 6)
+Set i to 1
+While i is at most length of values
+    Set height to item i of values multiplied by 15
+    Set x to 20 plus (i minus 1) multiplied by 60
+    Set y to 170 minus height
+    Say "{\"op\":\"canvas.rect\",\"id\":\"chart\",\"x\":" followed by x followed by ",\"y\":" followed by y followed by ",\"w\":40,\"h\":" followed by height followed by ",\"color\":\"#f43f5e\"}"
+    Increase i by 1
+End while
+Say "{\"op\":\"canvas.text\",\"id\":\"chart\",\"x\":16,\"y\":22,\"text\":\"Scores\",\"color\":\"#e2e8f0\",\"font\":\"14px monospace\"}"

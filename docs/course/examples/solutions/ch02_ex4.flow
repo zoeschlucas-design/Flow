@@ -1,0 +1,3 @@
+Set city to "Osawatomie"
+Set sunny to true
+Say city followed by " sunny: " followed by sunny

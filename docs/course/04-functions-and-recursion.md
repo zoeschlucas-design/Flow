@@ -176,8 +176,8 @@ sh docs/course/run-example.sh docs/course/examples/ch04_recursion.flow
 
 1. Write a procedure `cheer` with a `team` text parameter that prints `Go, <team>!`. Call it twice.
 2. Write a function `square` that returns a whole number multiplied by itself.
-3. Write `parity check with n as whole number returning boolean` that returns `true` when `n` is even. Hint: `n divided by 2` is decimal; compare `(n divided by 2) times 2` with `n`.
-4. Write a recursive function `sum up to` that returns `1 + 2 + ... + n`.
+3. Write `parity check with n as whole number returning boolean` that returns `true` when `n` is even. Hint: keep subtracting 2 while the value is at least 2, then check whether 0 remains.
+4. Write a recursive function `running sum` that returns `1 + 2 + ... + n`.
 5. Write a recursive function `power` with `base` and `exponent` that computes `base` raised to `exponent`.
 
 Solutions are in [Chapter 10](10-capstone-projects-and-solutions.md).

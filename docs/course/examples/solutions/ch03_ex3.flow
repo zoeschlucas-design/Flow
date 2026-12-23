@@ -1,0 +1,11 @@
+Set total to 0
+Set n to 1
+While n is at most 20
+    If (n divided by 2) times 2 is not n
+        Increase n by 1
+        Skip to next
+    End if
+    Add n to total
+    Increase n by 1
+End while
+Say "Sum of even numbers: " followed by total
