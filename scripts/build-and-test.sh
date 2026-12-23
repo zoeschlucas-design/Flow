@@ -73,7 +73,18 @@ clean_env "$seed" < "$out/fn_in.txt" > "$out/s1.hex" 2> "$out/s1.err" || fail "s
 has_marker "$out/s1.hex" FLOW_ELF_HEX_BEGIN || fail "seed produced no ELF output"
 hex_to_bin FLOW_ELF_HEX < "$out/s1.hex" > "$out/flowc_native_s1"
 chmod +x "$out/flowc_native_s1"
-clean_env "$out/flowc_native_s1" < "$out/fn_in.txt" > "$out/s2.hex" 2> "$out/s2.err" || fail "s1 failed to build s2"
+cmp -s "$seed" "$out/flowc_native_s1" || fail "seed != s1 ($(bytes "$out/flowc_native_s1") bytes)"
+note "  s1: $(bytes "$out/flowc_native_s1") bytes, $(ls -l "$out/flowc_native_s1" | cut -c1-10), $(od -An -tx1 -N4 "$out/flowc_native_s1" | tr -s ' ')"
+if command -v df >/dev/null 2>&1; then df -P "$out" | tail -n 1 | sed 's/^/  df: /'; mount 2>/dev/null | grep -F " $(df -P "$out" | tail -n 1 | awk '{print $6}') " | sed 's/^/  mount: /' || true; fi
+set +e
+clean_env "$out/flowc_native_s1" < "$out/fn_in.txt" > "$out/s2.hex" 2> "$out/s2.err"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+    echo "build-and-test.sh: s1 exit status $rc; stderr:" >&2; cat "$out/s2.err" >&2
+    "$out/flowc_native_s1" < /dev/null > /dev/null 2> "$out/s2b.err"; echo "build-and-test.sh: direct run status $?; stderr: $(cat "$out/s2b.err")" >&2
+    fail "s1 failed to build s2"
+fi
 hex_to_bin FLOW_ELF_HEX < "$out/s2.hex" > "$out/flowc_native_s2"
 chmod +x "$out/flowc_native_s2"
 cmp -s "$seed" "$out/flowc_native_s1" || fail "seed != s1"
