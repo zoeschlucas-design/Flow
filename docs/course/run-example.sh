@@ -31,12 +31,37 @@ fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/flow-course.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-# flowc protocol: mode, collections flag, source line count, source lines.
-{
-    printf 'compile\n%s\n' "$coll"
-    wc -l < "$src"
-    cat "$src"
-} > "$work/compile.in"
+# flowc protocol: auto-link Use "<pkg>" modules via compile-modules, else compile.
+pkgs=$(awk '/^[[:space:]]*Use[[:space:]]+"[^"]+"[[:space:]]+as[[:space:]]+/ { sub(/^[^"]*"/, ""); sub(/".*/, ""); print }' "$src" | sort -u)
+if [ -n "$pkgs" ]; then
+    pcnt=$(printf '%s\n' "$pkgs" | wc -l | tr -d ' ')
+    {
+        printf 'compile-modules\n%s\n' "$coll"
+        wc -l < "$src" | tr -d ' '
+        cat "$src"
+        printf '%s\n' "$pcnt"
+        for pkg in $pkgs; do
+            msrc=""
+            if [ -f "$root/stdlib/$pkg/src/lib.flow" ]; then
+                msrc="$root/stdlib/$pkg/src/lib.flow"
+            elif [ -f "$root/flow-vendor/$pkg/main.flow" ]; then
+                msrc="$root/flow-vendor/$pkg/main.flow"
+            else
+                echo "run-example.sh: module package '$pkg' not found for $src" >&2
+                exit 1
+            fi
+            printf '%s\n' "$pkg"
+            wc -l < "$msrc" | tr -d ' '
+            cat "$msrc"
+        done
+    } > "$work/compile.in"
+else
+    {
+        printf 'compile\n%s\n' "$coll"
+        wc -l < "$src" | tr -d ' '
+        cat "$src"
+    } > "$work/compile.in"
+fi
 "$root/build/bin/flowc" < "$work/compile.in" > "$work/compile.out" 2> "$work/compile.err" || true
 if ! grep -q '^FLOWB_HEX_BEGIN$' "$work/compile.out"; then
     echo "Compile failed for $src:" >&2

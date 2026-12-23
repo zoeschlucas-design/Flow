@@ -87,11 +87,10 @@ Todo items: 1
 
 The `While` loop is the standard way to visit every item: start `i` at 1 and keep going while `i is at most length of scores`.
 
-### List limits in the native compiler today
+### Lists in functions and nested lists
 
-- You can't print a whole list with `Say`. Print items or the length instead.
-- Lists can't be passed to functions as parameters, and functions can't return lists. Keep list processing at the top level, or pass single items into functions.
-- Nested lists (lists of lists) are rejected.
+- Lists can be passed to functions as parameters, returned from functions, nested (lists of lists), and walked with `For each item in list` (see `examples/collections_maps_loops.flow`).
+- You still can't print a whole list directly with `Say` — print individual items or `length of`.
 
 ## 5.4 Inspecting text byte by byte
 
@@ -168,9 +167,9 @@ The design documents ([`docs/TYPES_AND_ERRORS.md`](../TYPES_AND_ERRORS.md)) desc
 | Maps | `map of text to whole number ("Ada" to 10)`, `entry "Ada" of scores` |
 | Errors | `Try` ... `On error as err` ... `End try`, `Fail with code ... and message ...` |
 
-> **Status in this repository:** the native compiler (`compiler/flowc.flow`) and native VM (`runtime/flowvm.flow`) do **not** implement these forms. Compiling them fails, for example with `FLOW_ERR:1002`. They were part of the earlier development toolchain archived in FlowDev. This course does not present them as runnable, and none of its verified examples use them.
+> **Status in this repository:** all of these forms—`Define record`, `Define choice`, `Match`, `map of ...`, and `Try`/`On error`/`Fail`—now compile and run natively in `compiler/flowc.flow` and `runtime/flowvm.flow`! See the verified examples `examples/collections_maps_loops.flow` and `examples/types_errors_demo.flow`.
 
-Until they arrive, you can model structured data with what works today:
+You can also model simpler data with lists and `If` chains when you want minimal boilerplate:
 
 - **A record** → one variable per field (`Set point x to 3`, `Set point y to 4`), or parallel lists where item `i` of each list belongs together.
 - **A choice** → a text or whole-number variable checked with `If` / `Otherwise if`.

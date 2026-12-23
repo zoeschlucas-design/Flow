@@ -19,9 +19,9 @@ Say result of m's abs with (0 minus 5)
 
 with `Export abs` inside the library to make a definition public.
 
-> **Status in this repository:** the native compiler does not support `Use`, `Export`, or the possessive `m's abs` form yet. Compiling them fails (for example `FLOW_ERR:1002:1:11:Expected 'is'` on an `Export` line).
+> **Status in this repository:** `Use "<pkg>" as alias`, `Export`, and possessive calls (`result of m's abs with (...)`) now compile and run natively! Both `scripts/build-and-test.sh` and `docs/course/run-example.sh` automatically link `Use "<pkg>"` modules from `stdlib/` or `flow-vendor/` (see `examples/modules_demo.flow`).
 
-**What works today:** copy the library's definitions into your program and remove the `Export` lines. The definitions are ordinary Flow functions, so you call them directly with `result of abs with (...)`. The tour example does exactly this.
+The self-contained tour example below also works standalone without external module files by inlining the stdlib functions.
 
 ## 6.2 Tour of the standard library
 
@@ -100,7 +100,7 @@ time format iso date = 2026-12-23
 
 The file is long because it contains the library source. Scroll to the bottom to see the calls, which start after the comment `# ---- math ----`.
 
-> `format request` and `format response` in `http` insert `\r\n` line endings. The current native `flowvm` prints `\r` and `\n` inside text as `?`, so the tour doesn't print those two results.
+> `format request` and `format response` in `http` insert `\r\n` line endings (which native `flowvm` now handles cleanly); the tour skips printing those two multi-line blocks to keep its summary compact.
 
 ## 6.5 Packages and `flowpkg`
 

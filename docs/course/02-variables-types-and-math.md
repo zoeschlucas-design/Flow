@@ -155,7 +155,7 @@ You earned 152
 sh docs/course/run-example.sh docs/course/examples/ch02_input.flow docs/course/examples/ch02_input.in
 ```
 
-> **Known limitation:** the language specification says invalid numeric input should stop with error `F3006`. The current native `flowvm` instead stores `0` when a whole-number question gets text like `abc`, or when input runs out. Check that answers look sensible in programs that read numbers.
+> **Input validation:** if a typed `Ask ... as a whole number` or `as a decimal` receives invalid text like `abc`, FlowVM stops with runtime error `F3006`. Read as text first if you want to validate and recover gracefully.
 
 ## 2.7 Decimal precision
 

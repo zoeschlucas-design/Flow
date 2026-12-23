@@ -81,9 +81,9 @@ Verified results:
 
 | Program | Wasm module | Browser runtime |
 |---|---|---|
-| `ch08_web_counter.flow` | 1,872 bytes | ran, 8 commands |
-| `ch08_web_pong.flow` | 4,844 bytes | ran, 27 commands |
-| `ch08_canvas_bars.flow` | not emitted | uses lists, outside the Wasm preview subset (`FLOW_ERR:5002`) |
+| `ch08_web_counter.flow` | 1,880 bytes | ran, 8 commands |
+| `ch08_web_pong.flow` | 4,852 bytes | ran, 27 commands |
+| `ch08_canvas_bars.flow` | 2,785 bytes | ran, 8 commands (lists + `While` in Wasm) |
 
 To see a module in a browser, open `web/index.html` and use **Load Flow .wasm**, or use the buttons for the built-in demos. Serve the folder over a local web server if your browser blocks local module scripts.
 

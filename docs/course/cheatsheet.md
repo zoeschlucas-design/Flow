@@ -102,11 +102,39 @@ Say length of "Flow"
 Say byte 1 of "Flow"
 ```
 
-## Not supported by the native compiler yet
+## Loops, maps, custom types, errors, modules, JSON, HTTP & channels (supported natively)
 
-`Define record`, `Define choice`, `Match`, maps, `Try` / `On error` / `Fail`, `For each`, `Use` / `Export` / `alias's name`, `parse json` / `format json` / `json field`, `http get` / `http post`, channels and `spawn task`, `Extern` / `Call`.
+```flow
+For each x in xs
+    Say x
+End for
 
-Use lists, parallel lists, `If` chains, and the pure-Flow `stdlib/` packages (copied in without `Export` lines) instead.
+Set scores to map of text to whole number ("Ada" to 10)
+Say entry "Ada" of scores
+
+Define record Point
+    x as whole number
+    y as whole number
+End record
+
+Try
+    Fail with code "E1" and message "boom"
+On error as err
+    Say err
+End try
+
+Use "math" as m
+Say result of m's abs with (0 minus 5)
+```
+
+Built-in `parse json`, `format json`, `json field ... of ...`, `http get`, `http post`, `http listen`/`http respond`, `new channel`, `Send ... to channel`, `receive from channel`, `spawn task`, and `join task` all compile and run natively (see `examples/json_demo.flow`, `examples/http_echo.flow`, and `examples/concurrency_channels.flow`).
+
+## Remaining native toolchain limits
+
+- `Extern` / `Call` C FFI syntax is not wired into `flowc` yet (C hosts embed `libflow` / `libflow_gfx` directly).
+- `Say` does not print a whole list directly (print items or `length of`).
+- WebAssembly emitter (`flowc_wasm.flow`) supports `whole number` and `boolean` lists, `Append`, and `For each`, but not text lists or user-defined functions yet.
+- `flowpkg` implements `lock` and `verify` over its stdin protocol.
 
 ## Watch out for reserved words in names
 

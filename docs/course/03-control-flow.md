@@ -183,7 +183,7 @@ In the example above, `i` goes 1, 2, 3, 4, 5. The value 2 is skipped, and the lo
 
 Loops can sit inside other loops, as the triangle of stars shows: the outer `While` picks the row, and the inner `Repeat` draws that many stars.
 
-> **About `For each`:** Flow does not have a `For each` loop today. Walk through a list with a `While` loop and an index, as shown in Chapter 5.
+> **`For each` loops:** Flow also supports `For each item in items` ... `End for` natively for walking through any list without managing an index variable (see `examples/collections_maps_loops.flow`).
 
 **Try it yourself**
 

@@ -105,7 +105,7 @@ Output (last lines):
 Report valid JSON: true
 ```
 
-> This program uses lists, so it runs on FlowVM. The WebAssembly preview doesn't support lists yet.
+> The WebAssembly emitter now supports `whole number` and `boolean` lists (like `ch08_canvas_bars.flow`); this capstone also uses text lists and helper functions, so it runs on FlowVM.
 
 **Ideas to extend it:** add a target line with `canvas.line`, or color the best day's bar differently.
 

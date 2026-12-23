@@ -13,15 +13,15 @@ JSON is the common language of web APIs. HTTP carries it between programs. Concu
 
 [`docs/NET_AND_CONCURRENCY.md`](../NET_AND_CONCURRENCY.md) describes built-in statements such as `parse json`, `format json`, `json field ... of ...`, `http get`, `http post`, `new channel`, `Send ... to channel`, `receive from channel`, `spawn task`, and `join task`, plus capability flags `--net` and `--concurrency`.
 
-> **Status in this repository:** those statements belonged to the earlier development toolchain archived in FlowDev. The native compiler rejects them. For example, `examples/json_demo.flow`, `examples/http_echo.flow`, and `examples/concurrency_channels.flow` fail to compile with `build/bin/flowc`.
+> **Status in this repository:** all of these statements—`parse json`, `format json`, `json field ... of ...`, `http get`, `http post`, `http listen`/`http respond`, `new channel`, `Send ... to channel`, `receive from channel`, `spawn task`, and `join task`—now compile and run natively in `build/bin/flowc` + `build/bin/flowvm`! Run `examples/json_demo.flow`, `examples/http_echo.flow`, and `examples/concurrency_channels.flow` with `docs/course/run-example.sh`.
 
-What this repository provides instead:
+You have three ways to work with JSON, HTTP, and concurrency:
 
 | Need | Works today |
 |---|---|
-| Build and validate JSON | `stdlib/json` (pure Flow) |
-| Format HTTP messages, encode URLs, read query strings | `stdlib/http` (pure Flow) |
-| Parse JSON, send HTTP, use threads and channels | C99 runtime `runtime/c_embed/` host API (`flow_runtime_ext.h`) for programs that embed Flow |
+| Native JSON, HTTP client/server, channels & tasks | Built into `flowc` + `flowvm` (`examples/json_demo.flow`, `examples/http_echo.flow`, `examples/concurrency_channels.flow`) |
+| Pure-Flow JSON building/validation & HTTP formatting | `stdlib/json` and `stdlib/http` |
+| Embedded host apps (C, Swift, Kotlin) | C99 runtime `runtime/c_embed/` host API (`flow_runtime_ext.h`) |
 
 ## 7.2 JSON values
 
