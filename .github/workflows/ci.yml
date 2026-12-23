@@ -1,0 +1,24 @@
+name: Flow CI (zero Rust / zero Cargo)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm no Rust or Cargo sources are present
+        run: |
+          if find . -path ./.git -prune -o \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) -print | grep .; then
+            echo "Rust/Cargo files found"; exit 1
+          fi
+      - name: Verify bootstrap seed checksum
+        run: cd bootstrap && sha256sum -c SHA256SUMS
+      - name: Rebuild and verify the toolchain from the native seed
+        run: sh scripts/build-and-test.sh
