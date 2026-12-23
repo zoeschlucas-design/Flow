@@ -136,6 +136,33 @@ Define ascii alnum with b as whole number returning boolean
     Return result of ascii alpha with (b) or result of ascii digit with (b)
 End definition
 
+Define fe hex nib with b as whole number returning whole number
+    If b is at least 48 and b is at most 57
+        Return b minus 48
+    End if
+    If b is at least 97 and b is at most 102
+        Return b minus 87
+    End if
+    If b is at least 65 and b is at most 70
+        Return b minus 55
+    End if
+    Return 0
+End definition
+
+Define fe decode hex ascii with h as text returning text
+    Set out to ""
+    Set i to 1
+    Set hlen to length of h
+    While i plus 1 is at most hlen
+        Set hi to result of fe hex nib with (byte i of h)
+        Set lo to result of fe hex nib with (byte (i plus 1) of h)
+        Set c to hi multiplied by 16 plus lo
+        Set out to out followed by result of lower ascii char with (c)
+        Increase i by 2
+    End while
+    Return out
+End definition
+
 Define lex line with ln as whole number and src as text returning list of text
     # Returns ("EMPTY"), ("ERR", code, ln, cl, msg), or ("OK", <4*tcnt fields>, eol_col, keep_cnt)
     Set slen to length of src
@@ -158,7 +185,7 @@ Define lex line with ln as whole number and src as text returning list of text
             Set adjacent to false
             Continue
         End if
-        Set punct to b is 40 or b is 41 or b is 44 or b is 46
+        Set punct to b is 40 or b is 41 or b is 44 or b is 46 or b is 39
         If adjacent and not punct
             Return result of build err with ("1001", ln str, "" followed by start col, "Separate words and literals with spaces")
         End if
@@ -291,6 +318,22 @@ Define lex line with ln as whole number and src as text returning list of text
             Append "" to out
             Increase tcnt by 1
             Set last was dot to true
+        Otherwise if b is 39
+            If idx is greater than slen
+                Return result of build err with ("1001", ln str, "" followed by start col, "Expected 's after apostrophe")
+            End if
+            Set nb to byte idx of src
+            If nb is not 115 and nb is not 83
+                Return result of build err with ("1001", ln str, "" followed by start col, "Expected 's after apostrophe")
+            End if
+            Increase idx by 1
+            Increase col by 1
+            Set adjacent to true
+            Append ("" followed by start col) to out
+            Append "P" to out
+            Append "'s" to out
+            Append "" to out
+            Increase tcnt by 1
         Otherwise
             Return result of build err with ("1001", ln str, "" followed by start col, "Invalid character")
         End if
@@ -811,7 +854,7 @@ End definition
 
 Define parse ty with tok col as list of text and tok key as list of text and ln as text and pos as whole number and limit as whole number and coll as boolean returning list of text
     Set cur to pos
-    If result of tok get with (tok key, cur, limit) is "a"
+    If result of tok get with (tok key, cur, limit) is "a" or result of tok get with (tok key, cur, limit) is "an"
         Increase cur by 1
     End if
     If coll and result of tok get with (tok key, cur, limit) is "list" and result of tok get with (tok key, cur plus 1, limit) is "of"
@@ -863,6 +906,19 @@ Define parse ty with tok col as list of text and tok key as list of text and ln 
         Return list of text ("OK", "" followed by (cur plus 1), "5")
     Otherwise if w1 is "error"
         Return list of text ("OK", "" followed by (cur plus 1), "11")
+    End if
+    If cur is below limit and length of w1 is greater than 0 and result of ascii alpha with (byte 1 of w1) and not result of word reserved with (w1, coll)
+        Set cnm to w1
+        Set ccur to cur plus 1
+        While ccur is below limit
+            Set nw to result of tok get with (tok key, ccur, limit)
+            If length of nw is 0 or not result of ascii alpha with (byte 1 of nw) or result of word reserved with (nw, coll)
+                Break
+            End if
+            Set cnm to cnm followed by " " followed by nw
+            Increase ccur by 1
+        End while
+        Return list of text ("OK", "" followed by ccur, "U:" followed by cnm)
     End if
     Return result of build err with ("2001", ln, item cur of tok col, "Expected a Flow type")
 End definition
@@ -1137,6 +1193,120 @@ Define parse atom with tok col as list of text and tok kind as list of text and 
         Append item tlen of tr to out
         Return out
     End if
+    If w is "new" and pos plus 1 is below limit
+        Set rnr to result of parse name with (tok col, tok kind, tok key, ln, pos plus 1, limit, coll)
+        Set was rec new to false
+        Set cur to pos
+        Set rnm to ""
+        If item 1 of rnr is "OK"
+            Set cur to result of parse int str with (item 2 of rnr)
+            Set rnm to item 3 of rnr
+            If result of tok get with (tok key, cur, limit) is "("
+                Set was rec new to true
+            End if
+        End if
+        If was rec new
+        Increase cur by 1
+        Set flds ir to list of text ()
+        Set fcnt to 0
+        If result of tok get with (tok key, cur, limit) is ")"
+            Increase cur by 1
+        Otherwise
+            While true
+                Set fnr to result of parse name until with (tok col, tok kind, tok key, ln, cur, limit, coll, "is")
+                If item 1 of fnr is "ERR"
+                    Return fnr
+                End if
+                Set cur to result of parse int str with (item 2 of fnr)
+                Set fnm to item 3 of fnr
+                If result of tok get with (tok key, cur, limit) is not "is"
+                    Return result of build err with ("1002", ln, item cur of tok col, "Expected 'is' after field name")
+                End if
+                Set fer to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, cur plus 1, limit, coll, 0)
+                If item 1 of fer is "ERR"
+                    Return fer
+                End if
+                Set felen to length of fer
+                Set cur to result of parse int str with (item felen of fer)
+                Append "E_REC_FLD" to flds ir
+                Append fnm to flds ir
+                Set i to 1
+                While i is below felen
+                    Append item i of fer to flds ir
+                    Increase i by 1
+                End while
+                Increase fcnt by 1
+                If result of tok get with (tok key, cur, limit) is ","
+                    Increase cur by 1
+                Otherwise
+                    Break
+                End if
+            End while
+            If result of tok get with (tok key, cur, limit) is not ")"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected ')' in record construction")
+            End if
+            Increase cur by 1
+        End if
+        Set out to list of text ("E_REC_NEW", ln, cl, rnm, "" followed by fcnt)
+        Set i to 1
+        While i is at most length of flds ir
+            Append item i of flds ir to out
+            Increase i by 1
+        End while
+        Append ("" followed by cur) to out
+        Return out
+        End if
+    End if
+    If w is "field" and pos plus 1 is below limit
+        Set fnr to result of parse name until with (tok col, tok kind, tok key, ln, pos plus 1, limit, coll, "of")
+        Set has fld kw to false
+        Set cur to pos
+        Set fnm to ""
+        If item 1 of fnr is "OK"
+            Set cur to result of parse int str with (item 2 of fnr)
+            Set fnm to item 3 of fnr
+            If result of tok get with (tok key, cur, limit) is "of"
+                Set has fld kw to true
+            End if
+        End if
+        If has fld kw
+        Set tr to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, cur plus 1, limit, coll)
+        If item 1 of tr is "ERR"
+            Return tr
+        End if
+        Set tlen to length of tr
+        Set out to list of text ("E_FIELD", ln, cl, fnm)
+        Set i to 1
+        While i is below tlen
+            Append item i of tr to out
+            Increase i by 1
+        End while
+        Append item tlen of tr to out
+        Return out
+        End if
+    End if
+    If w is "choice" and pos plus 1 is below limit
+        Set cnr to result of parse name until with (tok col, tok kind, tok key, ln, pos plus 1, limit, coll, "of")
+        Set has ch kw to false
+        Set cur to pos
+        Set cnm to ""
+        If item 1 of cnr is "OK"
+            Set cur to result of parse int str with (item 2 of cnr)
+            Set cnm to item 3 of cnr
+            If result of tok get with (tok key, cur, limit) is "of"
+                Set has ch kw to true
+            End if
+        End if
+        If has ch kw
+        Set vnr to result of parse name with (tok col, tok kind, tok key, ln, cur plus 1, limit, coll)
+        If item 1 of vnr is "ERR"
+            Return vnr
+        End if
+        Set cur to result of parse int str with (item 2 of vnr)
+        Set vnm to item 3 of vnr
+        Return list of text ("E_CHOICE", ln, cl, cnm, vnm, "" followed by cur)
+        End if
+    End if
     If w is "result" and result of tok get with (tok key, pos plus 1, limit) is "of"
         Set nr to result of parse name with (tok col, tok kind, tok key, ln, pos plus 2, limit, coll)
         If item 1 of nr is "ERR"
@@ -1144,6 +1314,16 @@ Define parse atom with tok col as list of text and tok kind as list of text and 
         End if
         Set cur to result of parse int str with (item 2 of nr)
         Set fnm to item 3 of nr
+        Set qalias to ""
+        If result of tok get with (tok key, cur, limit) is "'s"
+            Set qalias to fnm
+            Set nr2 to result of parse name with (tok col, tok kind, tok key, ln, cur plus 1, limit, coll)
+            If item 1 of nr2 is "ERR"
+                Return nr2
+            End if
+            Set cur to result of parse int str with (item 2 of nr2)
+            Set fnm to item 3 of nr2
+        End if
         Set args ir to list of text ()
         Set acnt to 0
         If result of tok get with (tok key, cur, limit) is "with"
@@ -1176,7 +1356,21 @@ Define parse atom with tok col as list of text and tok kind as list of text and 
             End if
             Increase cur by 1
         End if
-        Set out to list of text ("E_CALL", ln, cl, fnm, "" followed by acnt)
+        Set out to list of text ()
+        If length of qalias is greater than 0
+            Append "E_QCALL" to out
+            Append ln to out
+            Append cl to out
+            Append qalias to out
+            Append fnm to out
+            Append ("" followed by acnt) to out
+        Otherwise
+            Append "E_CALL" to out
+            Append ln to out
+            Append cl to out
+            Append fnm to out
+            Append ("" followed by acnt) to out
+        End if
         Set i to 1
         While i is at most length of args ir
             Append item i of args ir to out
@@ -1501,6 +1695,9 @@ Define parse block with tok col as list of text and tok kind as list of text and
     Set scnt to 0
     Set defs ir to list of text ()
     Set dcnt to 0
+    Set rec ir to list of text ()
+    Set enum ir to list of text ()
+    Set mod ir to list of text ()
     While lidx is at most total lines
         Set pos to item lidx of line start
         Set limit to item lidx of line lim
@@ -1526,13 +1723,61 @@ Define parse block with tok col as list of text and tok kind as list of text and
             Set wcnt to 2
             Set op to "setentry"
         End if
-        If op is "else" or op is "elseif" or op is "endif" or op is "endrepeat" or op is "endwhile" or op is "enddef" or op is "endfor"
+        If phrase is "set" and result of tok get with (tok key, pos plus 1, limit) is "field"
+            Set wcnt to 2
+            Set op to "setfield"
+        End if
+        If phrase is "define" and result of tok get with (tok key, pos plus 1, limit) is "record"
+            Set wcnt to 2
+            Set op to "defrecord"
+        End if
+        If phrase is "define" and result of tok get with (tok key, pos plus 1, limit) is "choice"
+            Set wcnt to 2
+            Set op to "defchoice"
+        End if
+        If phrase is "end" and result of tok get with (tok key, pos plus 1, limit) is "match"
+            Set wcnt to 2
+            Set op to "endmatch"
+        End if
+        If phrase is "end" and result of tok get with (tok key, pos plus 1, limit) is "try"
+            Set wcnt to 2
+            Set op to "endtry"
+        End if
+        If phrase is "when" and result of tok get with (tok key, pos plus 1, limit) is not "is"
+            Set wcnt to 1
+            Set op to "when"
+        End if
+        If phrase is "on" and result of tok get with (tok key, pos plus 1, limit) is "error"
+            Set wcnt to 2
+            Set op to "onerror"
+        End if
+        If phrase is "match" and result of tok get with (tok key, pos plus 1, limit) is not "is"
+            Set wcnt to 1
+            Set op to "match"
+        End if
+        If phrase is "try" and limit is pos plus 1
+            Set wcnt to 1
+            Set op to "try"
+        End if
+        If phrase is "fail" and result of tok get with (tok key, pos plus 1, limit) is "with"
+            Set wcnt to 1
+            Set op to "fail"
+        End if
+        If phrase is "use" and pos plus 1 is below limit and item (pos plus 1) of tok kind is "S"
+            Set wcnt to 1
+            Set op to "use"
+        End if
+        If depth is 0 and phrase is "export" and result of tok get with (tok key, pos plus 1, limit) is not "is"
+            Set wcnt to 1
+            Set op to "export"
+        End if
+        If op is "else" or op is "elseif" or op is "endif" or op is "endrepeat" or op is "endwhile" or op is "enddef" or op is "endfor" or op is "when" or op is "endmatch" or op is "onerror" or op is "endtry"
             If depth is 0
                 Return result of build err with ("1003", ln, cl, "Unexpected block marker")
             End if
             Break
         End if
-        Set known stmt to op is "say" or op is "append" or op is "foreach" or op is "setentry" or op is "rementry" or op is "set" or op is "add" or op is "sub" or op is "mul" or op is "div" or op is "ask" or op is "run" or op is "return" or op is "break" or op is "continue" or op is "halt" or op is "define" or op is "if" or op is "while" or op is "repeat"
+        Set known stmt to op is "say" or op is "append" or op is "foreach" or op is "setentry" or op is "rementry" or op is "setfield" or op is "defrecord" or op is "defchoice" or op is "match" or op is "try" or op is "fail" or op is "use" or op is "export" or op is "set" or op is "add" or op is "sub" or op is "mul" or op is "div" or op is "ask" or op is "run" or op is "return" or op is "break" or op is "continue" or op is "halt" or op is "define" or op is "if" or op is "while" or op is "repeat"
         If not known stmt
             If phrase is "end"
                 Return result of build err with ("1003", ln, cl, "Unknown end marker")
@@ -1546,6 +1791,441 @@ Define parse block with tok col as list of text and tok kind as list of text and
         End if
         Set cur to pos plus wcnt
         Increase lidx by 1
+        If op is "defrecord"
+            If depth is not 0
+                Return result of build err with ("1003", ln, cl, "Record definitions must be at top level")
+            End if
+            Set rnr to result of parse name with (tok col, tok kind, tok key, ln, cur, limit, coll)
+            If item 1 of rnr is "ERR"
+                Return rnr
+            End if
+            Set cur to result of parse int str with (item 2 of rnr)
+            Set rnm to item 3 of rnr
+            If cur is not limit
+                Return result of build err with ("1002", ln, item cur of tok col, "Unexpected trailing token")
+            End if
+            Set rfnames to list of text ()
+            Set rftys to list of text ()
+            Set closed rec to false
+            While lidx is at most total lines
+                Set fpos to item lidx of line start
+                Set flim to item lidx of line lim
+                Set fln to item lidx of line num
+                Set fw1 to result of tok get with (tok key, fpos, flim)
+                Set fw2 to result of tok get with (tok key, fpos plus 1, flim)
+                If fw1 is "end" and fw2 is "record"
+                    If fpos plus 2 is not flim
+                        Return result of build err with ("1002", fln, item (fpos plus 2) of tok col, "Unexpected trailing token")
+                    End if
+                    Increase lidx by 1
+                    Set closed rec to true
+                    Break
+                End if
+                Set fnr to result of parse name until with (tok col, tok kind, tok key, fln, fpos, flim, coll, "is")
+                If item 1 of fnr is "ERR"
+                    Return fnr
+                End if
+                Set fcur to result of parse int str with (item 2 of fnr)
+                Set fnm to item 3 of fnr
+                If result of tok get with (tok key, fcur, flim) is not "is"
+                    Return result of build err with ("1002", fln, item fcur of tok col, "Expected 'is' in record field")
+                End if
+                Set ftr to result of parse ty with (tok col, tok key, fln, fcur plus 1, flim, coll)
+                If item 1 of ftr is "ERR"
+                    Return ftr
+                End if
+                Set fcur to result of parse int str with (item 2 of ftr)
+                If fcur is not flim
+                    Return result of build err with ("1002", fln, item fcur of tok col, "Unexpected trailing token")
+                End if
+                Append fnm to rfnames
+                Append item 3 of ftr to rftys
+                Increase lidx by 1
+            End while
+            If not closed rec
+                Return result of build err with ("1003", ln, cl, "Missing 'End record'")
+            End if
+            Append "REC_DEF" to rec ir
+            Append ln to rec ir
+            Append cl to rec ir
+            Append rnm to rec ir
+            Append ("" followed by length of rfnames) to rec ir
+            Set fi to 1
+            While fi is at most length of rfnames
+                Append item fi of rfnames to rec ir
+                Append item fi of rftys to rec ir
+                Increase fi by 1
+            End while
+            Continue
+        End if
+        If op is "defchoice"
+            If depth is not 0
+                Return result of build err with ("1003", ln, cl, "Choice definitions must be at top level")
+            End if
+            Set cnr to result of parse name with (tok col, tok kind, tok key, ln, cur, limit, coll)
+            If item 1 of cnr is "ERR"
+                Return cnr
+            End if
+            Set cur to result of parse int str with (item 2 of cnr)
+            Set cnm to item 3 of cnr
+            If cur is not limit
+                Return result of build err with ("1002", ln, item cur of tok col, "Unexpected trailing token")
+            End if
+            Set vnames to list of text ()
+            Set closed ch to false
+            While lidx is at most total lines
+                Set vpos to item lidx of line start
+                Set vlim to item lidx of line lim
+                Set vln to item lidx of line num
+                Set vw1 to result of tok get with (tok key, vpos, vlim)
+                Set vw2 to result of tok get with (tok key, vpos plus 1, vlim)
+                If vw1 is "end" and vw2 is "choice"
+                    If vpos plus 2 is not vlim
+                        Return result of build err with ("1002", vln, item (vpos plus 2) of tok col, "Unexpected trailing token")
+                    End if
+                    Increase lidx by 1
+                    Set closed ch to true
+                    Break
+                End if
+                Set vnr to result of parse name with (tok col, tok kind, tok key, vln, vpos, vlim, coll)
+                If item 1 of vnr is "ERR"
+                    Return vnr
+                End if
+                Set vcur to result of parse int str with (item 2 of vnr)
+                If vcur is not vlim
+                    Return result of build err with ("1002", vln, item vcur of tok col, "Unexpected trailing token")
+                End if
+                Append item 3 of vnr to vnames
+                Increase lidx by 1
+            End while
+            If not closed ch
+                Return result of build err with ("1003", ln, cl, "Missing 'End choice'")
+            End if
+            If length of vnames is 0
+                Return result of build err with ("1002", ln, cl, "Choice must have at least one variant")
+            End if
+            Append "ENUM_DEF" to enum ir
+            Append ln to enum ir
+            Append cl to enum ir
+            Append cnm to enum ir
+            Append ("" followed by length of vnames) to enum ir
+            Set vi to 1
+            While vi is at most length of vnames
+                Append item vi of vnames to enum ir
+                Increase vi by 1
+            End while
+            Continue
+        End if
+        If op is "use"
+            If depth is not 0
+                Return result of build err with ("1003", ln, cl, "Use statements must be at top level")
+            End if
+            Set pkg name to result of fe decode hex ascii with (item cur of tok extra)
+            Increase cur by 1
+            If result of tok get with (tok key, cur, limit) is not "as"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected 'as' in Use statement")
+            End if
+            Set anr to result of parse name with (tok col, tok kind, tok key, ln, cur plus 1, limit, coll)
+            If item 1 of anr is "ERR"
+                Return anr
+            End if
+            Set cur to result of parse int str with (item 2 of anr)
+            If cur is not limit
+                Return result of build err with ("1002", ln, item cur of tok col, "Unexpected trailing token")
+            End if
+            Append "MOD_USE" to mod ir
+            Append ln to mod ir
+            Append cl to mod ir
+            Append pkg name to mod ir
+            Append item 3 of anr to mod ir
+            Continue
+        End if
+        If op is "export"
+            If depth is not 0
+                Return result of build err with ("1003", ln, cl, "Export statements must be at top level")
+            End if
+            Set enr to result of parse name with (tok col, tok kind, tok key, ln, cur, limit, coll)
+            If item 1 of enr is "ERR"
+                Return enr
+            End if
+            Set cur to result of parse int str with (item 2 of enr)
+            If cur is not limit
+                Return result of build err with ("1002", ln, item cur of tok col, "Unexpected trailing token")
+            End if
+            Append "MOD_EXP" to mod ir
+            Append ln to mod ir
+            Append cl to mod ir
+            Append item 3 of enr to mod ir
+            Continue
+        End if
+        If op is "setfield"
+            Set fnr to result of parse name until with (tok col, tok kind, tok key, ln, cur, limit, coll, "of")
+            If item 1 of fnr is "ERR"
+                Return fnr
+            End if
+            Set cur to result of parse int str with (item 2 of fnr)
+            Set fnm to item 3 of fnr
+            If result of tok get with (tok key, cur, limit) is not "of"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected 'of' in Set field")
+            End if
+            Set vnr to result of parse name until with (tok col, tok kind, tok key, ln, cur plus 1, limit, coll, "to")
+            If item 1 of vnr is "ERR"
+                Return vnr
+            End if
+            Set cur to result of parse int str with (item 2 of vnr)
+            Set vnm to item 3 of vnr
+            If result of tok get with (tok key, cur, limit) is not "to"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected 'to' in Set field")
+            End if
+            Set ver to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, cur plus 1, limit, coll, 0)
+            If item 1 of ver is "ERR"
+                Return ver
+            End if
+            Set vlen to length of ver
+            If result of parse int str with (item vlen of ver) is not limit
+                Set bpos to result of parse int str with (item vlen of ver)
+                Return result of build err with ("1002", ln, item bpos of tok col, "Unexpected trailing token")
+            End if
+            Append "S_SET_FIELD" to body ir
+            Append ln to body ir
+            Append cl to body ir
+            Append vnm to body ir
+            Append fnm to body ir
+            Set i to 1
+            While i is below vlen
+                Append item i of ver to body ir
+                Increase i by 1
+            End while
+            Increase scnt by 1
+            Continue
+        End if
+        If op is "match"
+            Set ter to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, cur, limit, coll, 0)
+            If item 1 of ter is "ERR"
+                Return ter
+            End if
+            Set tlen to length of ter
+            If result of parse int str with (item tlen of ter) is not limit
+                Set bpos to result of parse int str with (item tlen of ter)
+                Return result of build err with ("1002", ln, item bpos of tok col, "Unexpected trailing token")
+            End if
+            Set marms ir to list of text ()
+            Set macnt to 0
+            Set moth ir to list of text ()
+            Set has oth to "0"
+            While lidx is at most total lines
+                Set mpos to item lidx of line start
+                Set mlim to item lidx of line lim
+                Set mln to item lidx of line num
+                Set mw1 to result of tok get with (tok key, mpos, mlim)
+                Set mw2 to result of tok get with (tok key, mpos plus 1, mlim)
+                If mw1 is "when"
+                    If has oth is "1"
+                        Return result of build err with ("1003", mln, item mpos of tok col, "'When' cannot appear after 'Otherwise'")
+                    End if
+                    Set vnr to result of parse name with (tok col, tok kind, tok key, mln, mpos plus 1, mlim, coll)
+                    If item 1 of vnr is "ERR"
+                        Return vnr
+                    End if
+                    Set mcur to result of parse int str with (item 2 of vnr)
+                    If mcur is not mlim
+                        Return result of build err with ("1002", mln, item mcur of tok col, "Unexpected trailing token")
+                    End if
+                    Increase lidx by 1
+                    Set abr to result of parse block with (tok col, tok kind, tok key, tok extra, line num, line start, line lim, lidx, depth plus 1, coll)
+                    If item 1 of abr is "ERR"
+                        Return abr
+                    End if
+                    Set ablen to length of abr
+                    Set lidx to result of parse int str with (item (ablen minus 1) of abr)
+                    Set abscnt to item ablen of abr
+                    Append "S_WHEN" to marms ir
+                    Append item 3 of vnr to marms ir
+                    Append "BLK" to marms ir
+                    Append abscnt to marms ir
+                    Set bi to 1
+                    While bi is at most (ablen minus 2)
+                        Append item bi of abr to marms ir
+                        Increase bi by 1
+                    End while
+                    Increase macnt by 1
+                Otherwise if mw1 is "otherwise" or mw1 is "else"
+                    If has oth is "1"
+                        Return result of build err with ("1003", mln, item mpos of tok col, "Duplicate 'Otherwise' arm in Match")
+                    End if
+                    If mpos plus 1 is not mlim
+                        Return result of build err with ("1002", mln, item (mpos plus 1) of tok col, "Unexpected trailing token")
+                    End if
+                    Increase lidx by 1
+                    Set obr to result of parse block with (tok col, tok kind, tok key, tok extra, line num, line start, line lim, lidx, depth plus 1, coll)
+                    If item 1 of obr is "ERR"
+                        Return obr
+                    End if
+                    Set oblen to length of obr
+                    Set lidx to result of parse int str with (item (oblen minus 1) of obr)
+                    Set obscnt to item oblen of obr
+                    Append "BLK" to moth ir
+                    Append obscnt to moth ir
+                    Set bi to 1
+                    While bi is at most (oblen minus 2)
+                        Append item bi of obr to moth ir
+                        Increase bi by 1
+                    End while
+                    Set has oth to "1"
+                Otherwise
+                    Break
+                End if
+            End while
+            Set cr to result of check close with (tok col, tok key, line num, line start, line lim, lidx, "end", "match", ln, cl)
+            If item 1 of cr is "ERR"
+                Return cr
+            End if
+            Increase lidx by 1
+            Append "S_MATCH" to body ir
+            Append ln to body ir
+            Append cl to body ir
+            Set i to 1
+            While i is below tlen
+                Append item i of ter to body ir
+                Increase i by 1
+            End while
+            Append "S_MATCH_ARMS" to body ir
+            Append ("" followed by macnt) to body ir
+            Set i to 1
+            While i is at most length of marms ir
+                Append item i of marms ir to body ir
+                Increase i by 1
+            End while
+            Append "S_MATCH_OTH" to body ir
+            Append has oth to body ir
+            Set i to 1
+            While i is at most length of moth ir
+                Append item i of moth ir to body ir
+                Increase i by 1
+            End while
+            Increase scnt by 1
+            Continue
+        End if
+        If op is "try"
+            Set tbr to result of parse block with (tok col, tok kind, tok key, tok extra, line num, line start, line lim, lidx, depth plus 1, coll)
+            If item 1 of tbr is "ERR"
+                Return tbr
+            End if
+            Set tblen to length of tbr
+            Set lidx to result of parse int str with (item (tblen minus 1) of tbr)
+            Set tbscnt to item tblen of tbr
+            If lidx is greater than total lines
+                Return result of build err with ("1003", ln, cl, "Missing 'On error' in Try block")
+            End if
+            Set opos to item lidx of line start
+            Set olim to item lidx of line lim
+            Set oln to item lidx of line num
+            If result of tok get with (tok key, opos, olim) is not "on" or result of tok get with (tok key, opos plus 1, olim) is not "error" or result of tok get with (tok key, opos plus 2, olim) is not "as"
+                Return result of build err with ("1003", oln, item opos of tok col, "Expected 'On error as <name>'")
+            End if
+            Set enr to result of parse name with (tok col, tok kind, tok key, oln, opos plus 3, olim, coll)
+            If item 1 of enr is "ERR"
+                Return enr
+            End if
+            Set ocur to result of parse int str with (item 2 of enr)
+            If ocur is not olim
+                Return result of build err with ("1002", oln, item ocur of tok col, "Unexpected trailing token")
+            End if
+            Set err nm to item 3 of enr
+            Increase lidx by 1
+            Set cbr to result of parse block with (tok col, tok kind, tok key, tok extra, line num, line start, line lim, lidx, depth plus 1, coll)
+            If item 1 of cbr is "ERR"
+                Return cbr
+            End if
+            Set cblen to length of cbr
+            Set lidx to result of parse int str with (item (cblen minus 1) of cbr)
+            Set cbscnt to item cblen of cbr
+            Set cr to result of check close with (tok col, tok key, line num, line start, line lim, lidx, "end", "try", ln, cl)
+            If item 1 of cr is "ERR"
+                Return cr
+            End if
+            Increase lidx by 1
+            Append "S_TRY" to body ir
+            Append ln to body ir
+            Append cl to body ir
+            Append "BLK" to body ir
+            Append tbscnt to body ir
+            Set bi to 1
+            While bi is at most (tblen minus 2)
+                Append item bi of tbr to body ir
+                Increase bi by 1
+            End while
+            Append "S_CATCH" to body ir
+            Append err nm to body ir
+            Append "BLK" to body ir
+            Append cbscnt to body ir
+            Set bi to 1
+            While bi is at most (cblen minus 2)
+                Append item bi of cbr to body ir
+                Increase bi by 1
+            End while
+            Increase scnt by 1
+            Continue
+        End if
+        If op is "fail"
+            If result of tok get with (tok key, cur, limit) is not "with" or result of tok get with (tok key, cur plus 1, limit) is not "code"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected 'Fail with code <text> and message <text>'")
+            End if
+            Increase cur by 2
+            Set split to 0
+            Set pdepth to 0
+            Set scan to cur
+            While scan plus 1 is below limit
+                Set sw to item scan of tok key
+                If sw is "("
+                    Increase pdepth by 1
+                Otherwise if sw is ")"
+                    If pdepth is greater than 0
+                        Decrease pdepth by 1
+                    End if
+                Otherwise if pdepth is 0 and sw is "and" and item (scan plus 1) of tok key is "message"
+                    Set split to scan
+                    Break
+                End if
+                Increase scan by 1
+            End while
+            If split is 0
+                Return result of build err with ("1002", ln, cl, "Expected 'and message' in Fail statement")
+            End if
+            Set cer to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, cur, split, coll, 0)
+            If item 1 of cer is "ERR"
+                Return cer
+            End if
+            Set clen to length of cer
+            If result of parse int str with (item clen of cer) is not split
+                Set bpos to result of parse int str with (item clen of cer)
+                Return result of build err with ("1002", ln, item bpos of tok col, "Unexpected token before 'and message'")
+            End if
+            Set mer to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, split plus 2, limit, coll, 0)
+            If item 1 of mer is "ERR"
+                Return mer
+            End if
+            Set mlen to length of mer
+            If result of parse int str with (item mlen of mer) is not limit
+                Set bpos to result of parse int str with (item mlen of mer)
+                Return result of build err with ("1002", ln, item bpos of tok col, "Unexpected trailing token")
+            End if
+            Append "S_FAIL" to body ir
+            Append ln to body ir
+            Append cl to body ir
+            Set i to 1
+            While i is below clen
+                Append item i of cer to body ir
+                Increase i by 1
+            End while
+            Set i to 1
+            While i is below mlen
+                Append item i of mer to body ir
+                Increase i by 1
+            End while
+            Increase scnt by 1
+            Continue
+        End if
         If op is "define"
             If depth is not 0
                 Return result of build err with ("1003", ln, cl, "Definitions must be at top level")
@@ -1998,6 +2678,16 @@ Define parse block with tok col as list of text and tok kind as list of text and
             End if
             Set cur to result of parse int str with (item 2 of nr)
             Set pnm to item 3 of nr
+            Set rqalias to ""
+            If result of tok get with (tok key, cur, limit) is "'s"
+                Set rqalias to pnm
+                Set nr2 to result of parse name with (tok col, tok kind, tok key, ln, cur plus 1, limit, coll)
+                If item 1 of nr2 is "ERR"
+                    Return nr2
+                End if
+                Set cur to result of parse int str with (item 2 of nr2)
+                Set pnm to item 3 of nr2
+            End if
             Set args ir to list of text ()
             Set acnt to 0
             If result of tok get with (tok key, cur, limit) is "with"
@@ -2025,11 +2715,20 @@ Define parse block with tok col as list of text and tok kind as list of text and
             If cur is not limit
                 Return result of build err with ("1002", ln, item cur of tok col, "Unexpected trailing token")
             End if
-            Append "S_RUN" to body ir
-            Append ln to body ir
-            Append cl to body ir
-            Append pnm to body ir
-            Append ("" followed by acnt) to body ir
+            If length of rqalias is greater than 0
+                Append "S_QRUN" to body ir
+                Append ln to body ir
+                Append cl to body ir
+                Append rqalias to body ir
+                Append pnm to body ir
+                Append ("" followed by acnt) to body ir
+            Otherwise
+                Append "S_RUN" to body ir
+                Append ln to body ir
+                Append cl to body ir
+                Append pnm to body ir
+                Append ("" followed by acnt) to body ir
+            End if
             Set i to 1
             While i is at most length of args ir
                 Append item i of args ir to body ir
@@ -2088,6 +2787,21 @@ Define parse block with tok col as list of text and tok kind as list of text and
     End while
     If depth is 0
         Set out to list of text ("OK", "0", "" followed by dcnt)
+        Set i to 1
+        While i is at most length of mod ir
+            Append item i of mod ir to out
+            Increase i by 1
+        End while
+        Set i to 1
+        While i is at most length of rec ir
+            Append item i of rec ir to out
+            Increase i by 1
+        End while
+        Set i to 1
+        While i is at most length of enum ir
+            Append item i of enum ir to out
+            Increase i by 1
+        End while
         Set i to 1
         While i is at most length of defs ir
             Append item i of defs ir to out
@@ -2286,6 +3000,62 @@ Define ty ver with t as text returning text
     Return "2"
 End definition
 
+Define ty resolve with t as text and sig names as list of text returning text
+    If length of t is at least 3 and byte 1 of t is 85 and byte 2 of t is 58
+        Set nm to result of ty slice with (t, 3, length of t)
+        If result of find str with (sig names, "@R:" followed by nm) is not 0
+            Return "R:" followed by nm
+        End if
+        If result of find str with (sig names, "@C:" followed by nm) is not 0
+            Return "C:" followed by nm
+        End if
+        Return ""
+    End if
+    If length of t is at least 3 and byte 1 of t is 76 and byte 2 of t is 58
+        Set inner to result of ty resolve with (result of ty slice with (t, 3, length of t), sig names)
+        If length of inner is 0
+            Return ""
+        End if
+        Return result of ty seq wrap with (inner)
+    End if
+    If length of t is at least 5 and byte 1 of t is 77 and byte 2 of t is 58
+        Set rk to result of ty resolve with (result of ty map key with (t), sig names)
+        Set rv to result of ty resolve with (result of ty map val with (t), sig names)
+        If length of rk is 0 or length of rv is 0
+            Return ""
+        End if
+        Return "M:" followed by rk followed by "|" followed by rv
+    End if
+    Return t
+End definition
+
+Define ty rec has cycle with cur rec as text and target as text and sig names as list of text and sig pstart as list of whole number and sig pcount as list of whole number and sig ptys as list of text and depth as whole number returning boolean
+    If depth is greater than 32
+        Return true
+    End if
+    Set ridx to result of find str with (sig names, "@R:" followed by cur rec)
+    If ridx is 0
+        Return false
+    End if
+    Set pbase to item ridx of sig pstart
+    Set pcnt to item ridx of sig pcount
+    Set i to 0
+    While i is below pcnt
+        Set fty to item (pbase plus i plus 1) of sig ptys
+        If length of fty is at least 3 and byte 1 of fty is 82 and byte 2 of fty is 58
+            Set nxt rec to result of ty slice with (fty, 3, length of fty)
+            If nxt rec is target
+                Return true
+            End if
+            If result of ty rec has cycle with (nxt rec, target, sig names, sig pstart, sig pcount, sig ptys, depth plus 1)
+                Return true
+            End if
+        End if
+        Increase i by 2
+    End while
+    Return false
+End definition
+
 Define ty numeric str with t as text returning boolean
     Return t is "1" or t is "2"
 End definition
@@ -2324,9 +3094,21 @@ Define jump expr with ir as list of text and start as whole number returning who
             Increase cur by 5
         Otherwise if tag is "E_TRU" or tag is "E_FLS" or tag is "E_NTH"
             Increase cur by 3
-        Otherwise if tag is "E_CALL" or tag is "E_LIST"
+        Otherwise if tag is "E_CALL" or tag is "E_LIST" or tag is "E_REC_NEW"
             Set acnt to result of parse int str with (item (cur plus 4) of ir)
             Increase cur by 5
+            Increase need by acnt
+        Otherwise if tag is "E_REC_FLD"
+            Increase cur by 2
+            Increase need by 1
+        Otherwise if tag is "E_FIELD"
+            Increase cur by 4
+            Increase need by 1
+        Otherwise if tag is "E_CHOICE"
+            Increase cur by 5
+        Otherwise if tag is "E_QCALL"
+            Set acnt to result of parse int str with (item (cur plus 5) of ir)
+            Increase cur by 6
             Increase need by acnt
         Otherwise if tag is "E_MAP"
             Set pcnt to result of parse int str with (item (cur plus 5) of ir)
@@ -2408,6 +3190,34 @@ Define jump block with ir as list of text and start as whole number returning wh
                 Increase cur by 3
             Otherwise if tag is "S_APP"
                 Set cur to result of jump expr with (ir, cur plus 4)
+            Otherwise if tag is "S_SET_FIELD"
+                Set cur to result of jump expr with (ir, cur plus 5)
+            Otherwise if tag is "S_FAIL"
+                Set cur to result of jump expr with (ir, cur plus 3)
+                Set cur to result of jump expr with (ir, cur)
+            Otherwise if tag is "S_MATCH"
+                Set cur to result of jump expr with (ir, cur plus 3)
+                Set macnt to result of parse int str with (item (cur plus 1) of ir)
+                Increase cur by 2
+                Repeat macnt times
+                    Increase cur by 2
+                    Set cur to result of jump block with (ir, cur)
+                End repeat
+                Set has oth to item (cur plus 1) of ir
+                Increase cur by 2
+                If has oth is "1"
+                    Set cur to result of jump block with (ir, cur)
+                End if
+            Otherwise if tag is "S_TRY"
+                Set cur to result of jump block with (ir, cur plus 3)
+                Increase cur by 2
+                Set cur to result of jump block with (ir, cur)
+            Otherwise if tag is "S_QRUN"
+                Set acnt to result of parse int str with (item (cur plus 5) of ir)
+                Increase cur by 6
+                Repeat acnt times
+                    Set cur to result of jump expr with (ir, cur)
+                End repeat
             End if
         Otherwise
             Set rem arms to 0 minus rem
@@ -2653,6 +3463,105 @@ Define check expr with ir as list of text and start as whole number and sig name
             Return result of build err with ("2001", txt ln, txt cl, "Byte target must be text")
         End if
         Return list of text ("OK", "" followed by cur, "1", ucoll)
+    End if
+    If tag is "E_REC_NEW"
+        Set rnm to item (start plus 3) of ir
+        Set fcnt to result of parse int str with (item (start plus 4) of ir)
+        Set ridx to result of find str with (sig names, "@R:" followed by rnm)
+        If ridx is 0
+            Return result of build err with ("2001", ln, cl, "Unknown record type")
+        End if
+        Set pbase to item ridx of sig pstart
+        Set dcnt2 to item ridx of sig pcount
+        Set cur to start plus 5
+        Set seen f to list of text ()
+        Repeat fcnt times
+            Set fnm to item (cur plus 1) of ir
+            If result of find str with (seen f, fnm) is not 0
+                Return result of build err with ("2003", ln, cl, "Duplicate field in record construction")
+            End if
+            Append fnm to seen f
+            Set want fty to ""
+            Set fi to 0
+            While fi is below dcnt2
+                If item (pbase plus fi) of sig ptys is fnm
+                    Set want fty to item (pbase plus fi plus 1) of sig ptys
+                    Break
+                End if
+                Increase fi by 2
+            End while
+            If length of want fty is 0
+                Return result of build err with ("2001", ln, cl, "Unknown field for record")
+            End if
+            Set fer to result of check expr with (ir, cur plus 2, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+            If item 1 of fer is "ERR"
+                Return fer
+            End if
+            Set cur to result of parse int str with (item 2 of fer)
+            If not result of ty compat str with (item 3 of fer, want fty)
+                Return result of build err with ("2001", ln, cl, "Record field value type mismatch")
+            End if
+        End repeat
+        If length of seen f multiplied by 2 is not dcnt2
+            Return result of build err with ("2001", ln, cl, "Missing required field in record construction")
+        End if
+        Return list of text ("OK", "" followed by cur, "R:" followed by rnm, "2")
+    End if
+    If tag is "E_FIELD"
+        Set fnm to item (start plus 3) of ir
+        Set ter to result of check expr with (ir, start plus 4, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of ter is "ERR"
+            Return ter
+        End if
+        Set cur to result of parse int str with (item 2 of ter)
+        Set tty to item 3 of ter
+        If tty is "11"
+            If fnm is "code" or fnm is "message"
+                Return list of text ("OK", "" followed by cur, "3", "2")
+            End if
+            Return result of build err with ("2001", ln, cl, "Error only has fields 'code' and 'message'")
+        End if
+        If length of tty is at least 3 and byte 1 of tty is 82 and byte 2 of tty is 58
+            Set rnm to result of ty slice with (tty, 3, length of tty)
+            Set ridx to result of find str with (sig names, "@R:" followed by rnm)
+            If ridx is 0
+                Return result of build err with ("2001", ln, cl, "Unknown record type")
+            End if
+            Set pbase to item ridx of sig pstart
+            Set dcnt2 to item ridx of sig pcount
+            Set fi to 0
+            While fi is below dcnt2
+                If item (pbase plus fi) of sig ptys is fnm
+                    Return list of text ("OK", "" followed by cur, item (pbase plus fi plus 1) of sig ptys, "2")
+                End if
+                Increase fi by 2
+            End while
+            Return result of build err with ("2001", ln, cl, "Unknown field on record")
+        End if
+        Return result of build err with ("2001", ln, cl, "Field access requires a record or error")
+    End if
+    If tag is "E_CHOICE"
+        Set cnm to item (start plus 3) of ir
+        Set vnm to item (start plus 4) of ir
+        Set cidx to result of find str with (sig names, "@C:" followed by cnm)
+        If cidx is 0
+            Return result of build err with ("2001", ln, cl, "Unknown choice type")
+        End if
+        Set pbase to item cidx of sig pstart
+        Set vcnt to item cidx of sig pcount
+        Set found v to false
+        Set vi to 0
+        While vi is below vcnt
+            If item (pbase plus vi) of sig ptys is vnm
+                Set found v to true
+                Break
+            End if
+            Increase vi by 1
+        End while
+        If not found v
+            Return result of build err with ("2001", ln, cl, "Unknown variant for choice")
+        End if
+        Return list of text ("OK", "" followed by (start plus 5), "C:" followed by cnm, "2")
     End if
     If tag is "E_OP"
         Set opc to result of parse int str with (item (start plus 3) of ir)
@@ -3096,6 +4005,272 @@ Define check block with ir as list of text and start as whole number and sig nam
                 Append item bi of br to patches
                 Increase bi by 1
             End while
+        Otherwise if tag is "S_SET_FIELD"
+            Set vnm to item (cur plus 3) of ir
+            Set fnm to item (cur plus 4) of ir
+            Set vidx to result of find str with (vnames, vnm)
+            If vidx is 0 or result of find str with (ready, vnm) is 0
+                Return result of build err with ("2002", ln, cl, "Variable must be initialized before setting field")
+            End if
+            Set vty to item vidx of vtys
+            If length of vty is below 3 or byte 1 of vty is not 82 or byte 2 of vty is not 58
+                Return result of build err with ("2001", ln, cl, "Set field requires a record variable")
+            End if
+            Set rnm to result of ty slice with (vty, 3, length of vty)
+            Set ridx to result of find str with (sig names, "@R:" followed by rnm)
+            If ridx is 0
+                Return result of build err with ("2001", ln, cl, "Unknown record type")
+            End if
+            Set pbase to item ridx of sig pstart
+            Set dcnt2 to item ridx of sig pcount
+            Set want fty to ""
+            Set fi to 0
+            While fi is below dcnt2
+                If item (pbase plus fi) of sig ptys is fnm
+                    Set want fty to item (pbase plus fi plus 1) of sig ptys
+                    Break
+                End if
+                Increase fi by 2
+            End while
+            If length of want fty is 0
+                Return result of build err with ("2001", ln, cl, "Unknown field on record")
+            End if
+            Set er to result of check expr with (ir, cur plus 5, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of er is "ERR"
+                Return er
+            End if
+            Set cur to result of parse int str with (item 2 of er)
+            If not result of ty compat str with (item 3 of er, want fty)
+                Return result of build err with ("2001", ln, cl, "Incompatible value for record field")
+            End if
+            Set ucoll to "2"
+        Otherwise if tag is "S_FAIL"
+            Set cer to result of check expr with (ir, cur plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of cer is "ERR"
+                Return cer
+            End if
+            Set cur to result of parse int str with (item 2 of cer)
+            If item 3 of cer is not "3"
+                Return result of build err with ("2001", ln, cl, "Fail code must be text")
+            End if
+            Set mer to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of mer is "ERR"
+                Return mer
+            End if
+            Set cur to result of parse int str with (item 2 of mer)
+            If item 3 of mer is not "3"
+                Return result of build err with ("2001", ln, cl, "Fail message must be text")
+            End if
+            Set falls to false
+            Set ucoll to "2"
+        Otherwise if tag is "S_TRY"
+            Set tbr to result of check block with (ir, cur plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready, res mode, res ty, in cycling)
+            If item 1 of tbr is "ERR"
+                Return tbr
+            End if
+            Set cur to result of parse int str with (item 2 of tbr)
+            Set tfalls to item 3 of tbr is "1"
+            Set ucoll to "2"
+            Set tvnames to list of text ()
+            Set tvtys to list of text ()
+            Set tvcnt to result of parse int str with (item 5 of tbr)
+            Set tbi to 6
+            Repeat tvcnt times
+                Append item tbi of tbr to tvnames
+                Append item (tbi plus 1) of tbr to tvtys
+                Increase tbi by 2
+            End repeat
+            Set trcnt to result of parse int str with (item tbi of tbr)
+            Increase tbi by 1
+            Set tready to list of text ()
+            Repeat trcnt times
+                Append item tbi of tbr to tready
+                Increase tbi by 1
+            End repeat
+            While tbi is at most length of tbr
+                Append item tbi of tbr to patches
+                Increase tbi by 1
+            End while
+            Set err nm to item (cur plus 1) of ir
+            Increase cur by 2
+            Set cvnames to list of text ()
+            Set cvtys to list of text ()
+            Set cready to list of text ()
+            Set ci to 1
+            While ci is at most length of vnames
+                Append item ci of vnames to cvnames
+                Append item ci of vtys to cvtys
+                Increase ci by 1
+            End while
+            Set ci to 1
+            While ci is at most length of ready
+                Append item ci of ready to cready
+                Increase ci by 1
+            End while
+            Set eidx to result of find str with (cvnames, err nm)
+            If eidx is 0
+                Append err nm to cvnames
+                Append "11" to cvtys
+            Otherwise if item eidx of cvtys is not "11"
+                Return result of build err with ("2001", ln, cl, "Error variable conflicts with existing variable type")
+            End if
+            If result of find str with (cready, err nm) is 0
+                Append err nm to cready
+            End if
+            Set cbr to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, cvnames, cvtys, cready, res mode, res ty, in cycling)
+            If item 1 of cbr is "ERR"
+                Return cbr
+            End if
+            Set cur to result of parse int str with (item 2 of cbr)
+            Set cfalls to item 3 of cbr is "1"
+            Set cvcnt to result of parse int str with (item 5 of cbr)
+            Set cbi to 6
+            Repeat cvcnt times
+                Set cn to item cbi of cbr
+                Set ct to item (cbi plus 1) of cbr
+                If cn is not err nm
+                    Set exi to result of find str with (tvnames, cn)
+                    If exi is 0
+                        Append cn to tvnames
+                        Append ct to tvtys
+                    End if
+                End if
+                Increase cbi by 2
+            End repeat
+            Set crcnt to result of parse int str with (item cbi of cbr)
+            Increase cbi by 1
+            Set cready out to list of text ()
+            Repeat crcnt times
+                Append item cbi of cbr to cready out
+                Increase cbi by 1
+            End repeat
+            While cbi is at most length of cbr
+                Append item cbi of cbr to patches
+                Increase cbi by 1
+            End while
+            Set vnames to tvnames
+            Set vtys to tvtys
+            If not tfalls and not cfalls
+                Set falls to false
+            Otherwise
+                Set new ready to list of text ()
+                Set ri to 1
+                While ri is at most length of vnames
+                    Set rn to item ri of vnames
+                    Set ok to true
+                    If tfalls and result of find str with (tready, rn) is 0
+                        Set ok to false
+                    End if
+                    If cfalls and result of find str with (cready out, rn) is 0
+                        Set ok to false
+                    End if
+                    If ok
+                        Append rn to new ready
+                    End if
+                    Increase ri by 1
+                End while
+                Set ready to new ready
+            End if
+        Otherwise if tag is "S_MATCH"
+            Set ter to result of check expr with (ir, cur plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of ter is "ERR"
+                Return ter
+            End if
+            Set cur to result of parse int str with (item 2 of ter)
+            Set tty to item 3 of ter
+            If length of tty is below 3 or byte 1 of tty is not 67 or byte 2 of tty is not 58
+                Return result of build err with ("2001", ln, cl, "Match target must be a choice value")
+            End if
+            Set cnm to result of ty slice with (tty, 3, length of tty)
+            Set cidx to result of find str with (sig names, "@C:" followed by cnm)
+            If cidx is 0
+                Return result of build err with ("2001", ln, cl, "Unknown choice type")
+            End if
+            Set pbase to item cidx of sig pstart
+            Set total vars to item cidx of sig pcount
+            Set macnt to result of parse int str with (item (cur plus 1) of ir)
+            Increase cur by 2
+            Set seen vars to list of text ()
+            Set any falls to false
+            Set ucoll to "2"
+            Repeat macnt times
+                Set vnm to item (cur plus 1) of ir
+                Increase cur by 2
+                Set valid v to false
+                Set vi to 0
+                While vi is below total vars
+                    If item (pbase plus vi) of sig ptys is vnm
+                        Set valid v to true
+                        Break
+                    End if
+                    Increase vi by 1
+                End while
+                If not valid v
+                    Return result of build err with ("2001", ln, cl, "Unknown variant in Match arm")
+                End if
+                If result of find str with (seen vars, vnm) is not 0
+                    Return result of build err with ("2003", ln, cl, "Duplicate When arm in Match")
+                End if
+                Append vnm to seen vars
+                Set abr to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready, res mode, res ty, in cycling)
+                If item 1 of abr is "ERR"
+                    Return abr
+                End if
+                Set cur to result of parse int str with (item 2 of abr)
+                If item 3 of abr is "1"
+                    Set any falls to true
+                End if
+                Set avcnt to result of parse int str with (item 5 of abr)
+                Set abi to 6
+                Repeat avcnt times
+                    Set anm to item abi of abr
+                    Set aty to item (abi plus 1) of abr
+                    If result of find str with (vnames, anm) is 0
+                        Append anm to vnames
+                        Append aty to vtys
+                    End if
+                    Increase abi by 2
+                End repeat
+                Set arcnt to result of parse int str with (item abi of abr)
+                Increase abi by (1 plus arcnt)
+                While abi is at most length of abr
+                    Append item abi of abr to patches
+                    Increase abi by 1
+                End while
+            End repeat
+            Set has oth to item (cur plus 1) of ir
+            Increase cur by 2
+            If has oth is "1"
+                Set obr to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready, res mode, res ty, in cycling)
+                If item 1 of obr is "ERR"
+                    Return obr
+                End if
+                Set cur to result of parse int str with (item 2 of obr)
+                If item 3 of obr is "1"
+                    Set any falls to true
+                End if
+                Set ovcnt to result of parse int str with (item 5 of obr)
+                Set obi to 6
+                Repeat ovcnt times
+                    Set onm to item obi of obr
+                    Set oty to item (obi plus 1) of obr
+                    If result of find str with (vnames, onm) is 0
+                        Append onm to vnames
+                        Append oty to vtys
+                    End if
+                    Increase obi by 2
+                End repeat
+                Set orcnt to result of parse int str with (item obi of obr)
+                Increase obi by (1 plus orcnt)
+                While obi is at most length of obr
+                    Append item obi of obr to patches
+                    Increase obi by 1
+                End while
+            End if
+            Set exhaustive to has oth is "1" or length of seen vars is total vars
+            If exhaustive and not any falls
+                Set falls to false
+            End if
         Otherwise
             Return result of build err with ("4001", ln, cl, "Unknown IR statement tag")
         End if
@@ -3140,6 +4315,148 @@ Define analyze ir with ir as list of text returning list of text
     Set sig ptys to list of text ()
     Set ucoll to "0"
     Set cur to 4
+    Set exp names to list of text ()
+    Set exp lns to list of text ()
+    Set exp cls to list of text ()
+    Set strip lim to 3
+    While cur is at most length of ir
+        Set htag to item cur of ir
+        If htag is "MOD_USE"
+            Return result of build err with ("2005", item (cur plus 1) of ir, item (cur plus 2) of ir, "Unresolved Use statement (compile with compile-modules)")
+        Otherwise if htag is "MOD_EXP"
+            Append item (cur plus 1) of ir to exp lns
+            Append item (cur plus 2) of ir to exp cls
+            Append item (cur plus 3) of ir to exp names
+            Increase cur by 4
+            Set strip lim to cur minus 1
+        Otherwise
+            Break
+        End if
+    End while
+    Set rec start to cur
+    Set rec nms to list of text ()
+    While cur is at most length of ir and item cur of ir is "REC_DEF"
+        Set rln to item (cur plus 1) of ir
+        Set rcl to item (cur plus 2) of ir
+        Set rnm to item (cur plus 3) of ir
+        Set fcnt to result of parse int str with (item (cur plus 4) of ir)
+        If result of find str with (sig names, "@R:" followed by rnm) is not 0 or result of find str with (sig names, "@C:" followed by rnm) is not 0
+            Return result of build err with ("2003", rln, rcl, "Duplicate type definition")
+        End if
+        Append ("@R:" followed by rnm) to sig names
+        Append ("R:" followed by rnm) to sig res
+        Append (length of sig ptys plus 1) to sig pstart
+        Append (fcnt multiplied by 2) to sig pcount
+        Append rnm to rec nms
+        Set ucoll to "2"
+        Increase cur by 5
+        Set seen rf to list of text ()
+        Repeat fcnt times
+            Set fnm to item cur of ir
+            Set fty to item (cur plus 1) of ir
+            If result of find str with (seen rf, fnm) is not 0
+                Return result of build err with ("2003", rln, rcl, "Duplicate field in record")
+            End if
+            Append fnm to seen rf
+            Append fnm to sig ptys
+            Append fty to sig ptys
+            Increase cur by 2
+        End repeat
+    End while
+    While cur is at most length of ir and item cur of ir is "ENUM_DEF"
+        Set eln to item (cur plus 1) of ir
+        Set ecl to item (cur plus 2) of ir
+        Set enm to item (cur plus 3) of ir
+        Set vcnt to result of parse int str with (item (cur plus 4) of ir)
+        If result of find str with (sig names, "@R:" followed by enm) is not 0 or result of find str with (sig names, "@C:" followed by enm) is not 0
+            Return result of build err with ("2003", eln, ecl, "Duplicate type definition")
+        End if
+        Append ("@C:" followed by enm) to sig names
+        Append ("C:" followed by enm) to sig res
+        Append (length of sig ptys plus 1) to sig pstart
+        Append vcnt to sig pcount
+        Set ucoll to "2"
+        Increase cur by 5
+        Set seen ev to list of text ()
+        Repeat vcnt times
+            Set vnm to item cur of ir
+            If result of find str with (seen ev, vnm) is not 0
+                Return result of build err with ("2003", eln, ecl, "Duplicate variant in choice")
+            End if
+            Append vnm to seen ev
+            Append vnm to sig ptys
+            Increase cur by 1
+        End repeat
+    End while
+    # Resolve any unresolved custom type names ("U:...") across IR and record field types
+    Set res ir to list of text ("OK", item 2 of ir, item 3 of ir)
+    Set ri to rec start
+    Set ir total to length of ir
+    While ri is at most ir total
+        Set tok to item ri of ir
+        If length of tok is at least 3 and byte 2 of tok is 58
+            Set b1 to byte 1 of tok
+            If b1 is 85 or b1 is 76 or b1 is 77
+                Set rtok to result of ty resolve with (tok, sig names)
+                If length of rtok is 0
+                    Return result of build err with ("2001", "1", "1", "Unknown type name")
+                End if
+                Append rtok to res ir
+            Otherwise
+                Append tok to res ir
+            End if
+        Otherwise
+            Append tok to res ir
+        End if
+        Increase ri by 1
+    End while
+    Set ir to res ir
+    Set spi to 1
+    While spi is at most length of sig ptys
+        Set st to item spi of sig ptys
+        If length of st is at least 3 and byte 2 of st is 58
+            Set b1 to byte 1 of st
+            If b1 is 85 or b1 is 76 or b1 is 77
+                Set rst to result of ty resolve with (st, sig names)
+                If length of rst is 0
+                    Return result of build err with ("2001", "1", "1", "Unknown record field type")
+                End if
+                Set new sig ptys to list of text ()
+                Set sj to 1
+                While sj is at most length of sig ptys
+                    If sj is spi
+                        Append rst to new sig ptys
+                    Otherwise
+                        Append item sj of sig ptys to new sig ptys
+                    End if
+                    Increase sj by 1
+                End while
+                Set sig ptys to new sig ptys
+            End if
+        End if
+        Increase spi by 1
+    End while
+    # Check for direct/transitive recursive record cycles
+    Set rci to 1
+    While rci is at most length of rec nms
+        Set rcnm to item rci of rec nms
+        If result of ty rec has cycle with (rcnm, rcnm, sig names, sig pstart, sig pcount, sig ptys, 0)
+            Return result of build err with ("2001", "1", "1", "Recursive record cycle is not allowed")
+        End if
+        Increase rci by 1
+    End while
+    # Advance cur past REC_DEF and ENUM_DEF in resolved ir
+    Set defs start to 4
+    While defs start is at most length of ir and (item defs start of ir is "REC_DEF" or item defs start of ir is "ENUM_DEF")
+        If item defs start of ir is "REC_DEF"
+            Set fcnt to result of parse int str with (item (defs start plus 4) of ir)
+            Increase defs start by (5 plus fcnt multiplied by 2)
+        Otherwise
+            Set vcnt to result of parse int str with (item (defs start plus 4) of ir)
+            Increase defs start by (5 plus vcnt)
+        End if
+    End while
+    Set cur to defs start
     Repeat dcnt times
         Set dln to item (cur plus 1) of ir
         Set dcl to item (cur plus 2) of ir
@@ -3169,10 +4486,19 @@ Define analyze ir with ir as list of text returning list of text
         End repeat
         Set cur to result of jump block with (ir, cur)
     End repeat
+    # Validate Export names against definitions
+    Set ei to 1
+    While ei is at most length of exp names
+        Set enm to item ei of exp names
+        If result of find str with (sig names, enm) is 0 and result of find str with (sig names, "@R:" followed by enm) is 0 and result of find str with (sig names, "@C:" followed by enm) is 0
+            Return result of build err with ("2003", item ei of exp lns, item ei of exp cls, "Exported symbol is not defined")
+        End if
+        Increase ei by 1
+    End while
     # Pass 2: collect S_SET type patches in exact ascending IR order
     Set patch pos to list of whole number ()
     Set patch val to list of text ()
-    Set cur to 4
+    Set cur to defs start
     Repeat dcnt times
         Set dln to item (cur plus 1) of ir
         Set dcl to item (cur plus 2) of ir

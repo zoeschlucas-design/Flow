@@ -235,15 +235,49 @@ Define emit flowb with ir as list of text
     Set uses coll to item 2 of ir
     Set def count to result of parse int str with (item 3 of ir)
     Set buf to "464c4f5742"
+    Set cur to 4
     If uses coll is "2"
-        Set buf to buf followed by "0300010000000000000000"
+        Set buf to buf followed by "030001"
+        Set rec hex to ""
+        Set rec cnt to 0
+        While cur is at most total and item cur of ir is "REC_DEF"
+            Set rln to result of parse int str with (item (cur plus 1) of ir)
+            Set rcl to result of parse int str with (item (cur plus 2) of ir)
+            Set rnm to item (cur plus 3) of ir
+            Set fcnt to result of parse int str with (item (cur plus 4) of ir)
+            Increase cur by 5
+            Set rec hex to rec hex followed by result of hex u32 with (rln) followed by result of hex u32 with (rcl) followed by result of hex ascii with (rnm) followed by result of hex u32 with (fcnt)
+            Repeat fcnt times
+                Set fnm to item cur of ir
+                Set fty to item (cur plus 1) of ir
+                Increase cur by 2
+                Set rec hex to rec hex followed by result of hex ascii with (fnm) followed by result of hex ty with (fty)
+            End repeat
+            Increase rec cnt by 1
+        End while
+        Set enum hex to ""
+        Set enum cnt to 0
+        While cur is at most total and item cur of ir is "ENUM_DEF"
+            Set eln to result of parse int str with (item (cur plus 1) of ir)
+            Set ecl to result of parse int str with (item (cur plus 2) of ir)
+            Set enm to item (cur plus 3) of ir
+            Set vcnt to result of parse int str with (item (cur plus 4) of ir)
+            Increase cur by 5
+            Set enum hex to enum hex followed by result of hex u32 with (eln) followed by result of hex u32 with (ecl) followed by result of hex ascii with (enm) followed by result of hex u32 with (vcnt)
+            Repeat vcnt times
+                Set vnm to item cur of ir
+                Increase cur by 1
+                Set enum hex to enum hex followed by result of hex ascii with (vnm)
+            End repeat
+            Increase enum cnt by 1
+        End while
+        Set buf to buf followed by result of hex u32 with (rec cnt) followed by rec hex followed by result of hex u32 with (enum cnt) followed by enum hex
     Otherwise if uses coll is "1"
         Set buf to buf followed by "020001"
     Otherwise
         Set buf to buf followed by "010001"
     End if
     Set buf to buf followed by result of hex u32 with (def count)
-    Set cur to 4
     While cur is at most total
         Set tag to item cur of ir
         Increase cur by 1
@@ -366,6 +400,72 @@ Define emit flowb with ir as list of text
             Set nm to item (cur plus 2) of ir
             Increase cur by 3
             Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "33" followed by result of hex ascii with (nm)
+        Otherwise if tag is "S_SET_FIELD"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Set vnm to item (cur plus 2) of ir
+            Set fnm to item (cur plus 3) of ir
+            Increase cur by 4
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "2d" followed by result of hex ascii with (vnm) followed by result of hex ascii with (fnm)
+        Otherwise if tag is "S_MATCH"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Increase cur by 2
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "30"
+        Otherwise if tag is "S_MATCH_ARMS"
+            Set macnt to result of parse int str with (item cur of ir)
+            Increase cur by 1
+            Set buf to buf followed by result of hex u32 with (macnt)
+        Otherwise if tag is "S_WHEN"
+            Set vnm to item cur of ir
+            Increase cur by 1
+            Set buf to buf followed by result of hex ascii with (vnm)
+        Otherwise if tag is "S_MATCH_OTH"
+            Set has oth to item cur of ir
+            Increase cur by 1
+            If has oth is "1"
+                Set buf to buf followed by "01"
+            Otherwise
+                Set buf to buf followed by "00"
+            End if
+        Otherwise if tag is "S_FAIL"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Increase cur by 2
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "31"
+        Otherwise if tag is "S_TRY"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Increase cur by 2
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "32"
+        Otherwise if tag is "S_CATCH"
+            Set enm to item cur of ir
+            Increase cur by 1
+            Set buf to buf followed by result of hex ascii with (enm)
+        Otherwise if tag is "E_REC_NEW"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Set rnm to item (cur plus 2) of ir
+            Set fcnt to result of parse int str with (item (cur plus 3) of ir)
+            Increase cur by 4
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "1e" followed by result of hex ascii with (rnm) followed by result of hex u32 with (fcnt)
+        Otherwise if tag is "E_REC_FLD"
+            Set fnm to item cur of ir
+            Increase cur by 1
+            Set buf to buf followed by result of hex ascii with (fnm)
+        Otherwise if tag is "E_FIELD"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Set fnm to item (cur plus 2) of ir
+            Increase cur by 3
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "1f" followed by result of hex ascii with (fnm)
+        Otherwise if tag is "E_CHOICE"
+            Set ln to result of parse int str with (item cur of ir)
+            Set cl to result of parse int str with (item (cur plus 1) of ir)
+            Set cnm to item (cur plus 2) of ir
+            Set vnm to item (cur plus 3) of ir
+            Increase cur by 4
+            Set buf to buf followed by result of hex u32 with (ln) followed by result of hex u32 with (cl) followed by "20" followed by result of hex ascii with (cnm) followed by result of hex ascii with (vnm)
         Otherwise if tag is "E_WHL"
             Set ln to result of parse int str with (item cur of ir)
             Set cl to result of parse int str with (item (cur plus 1) of ir)

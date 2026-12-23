@@ -1,0 +1,91 @@
+# Phase 2: Records, Choices, Match, and Structured Error Handling
+Define record Point
+    x is a whole number
+    y is a whole number
+End record
+
+Define record Rect
+    origin is a Point
+    width is a whole number
+    height is a whole number
+End record
+
+Define choice Status
+    Pending
+    Active
+    Closed
+End choice
+
+Define translate with p as Point, dx as whole number, dy as whole number returning Point
+    Set q to p
+    Set field x of q to (field x of q plus dx)
+    Set field y of q to (field y of q plus dy)
+    Return q
+End definition
+
+Define status label with s as Status returning text
+    Match s
+        When Pending
+            Return "waiting"
+        When Active
+            Return "running"
+        Otherwise
+            Return "done"
+    End match
+End definition
+
+Define safe div with num1 as whole number, num2 as whole number returning decimal
+    If num2 is 0
+        Fail with code "E_DIV_ZERO" and message "Cannot divide by zero"
+    End if
+    Return num1 divided by num2
+End definition
+
+# Records & copy-on-write & nested field chaining
+Set p1 to new Point (y is 4, x is 3)
+Set p2 to result of translate with (p1, 10, 20)
+Say p1
+Say p2
+Set p3 to new Point (x is 3, y is 4)
+Say p1 is p3
+Say p1 is p2
+Set r to new Rect (origin is p1, width is 100, height is 50)
+Say field x of field origin of r
+
+# Choices, Match, and choice map keys
+Set st to choice Status of Active
+Say st
+Say result of status label with (st)
+Say result of status label with (choice Status of Closed)
+Set counts to map of Status to whole number (choice Status of Pending to 2, choice Status of Active to 5)
+Say entry (choice Status of Active) of counts
+
+# Structured errors: Fail across function call + runtime F3002/F3009/F3010
+Try
+    Set q to result of safe div with (10, 0)
+    Say q
+On error as err
+    Say field code of err
+    Say field message of err
+End try
+
+Try
+    Set bad to 10 divided by 0
+    Say bad
+On error as err
+    Say field code of err
+End try
+
+Try
+    Set xs to list of whole number (1, 2)
+    Say item 9 of xs
+On error as err
+    Say field code of err
+End try
+
+Try
+    Set m to map of text to whole number ("a" to 1)
+    Say entry "missing" of m
+On error as err
+    Say field code of err
+End try

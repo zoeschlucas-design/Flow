@@ -1,0 +1,10 @@
+# Phase 2: Modules (Use / Export / qualified calls)
+Use "math" as m
+Use "strings" as s
+
+Say result of m's gcd with (48, 18)
+Say result of m's lcm with (12, 18)
+Say result of m's pow with (2, 10)
+Say result of m's clamp with (150, 0, 100)
+Say result of s's pad left with ("42", 5, "0")
+Say result of s's dup str with ("ab", 3)

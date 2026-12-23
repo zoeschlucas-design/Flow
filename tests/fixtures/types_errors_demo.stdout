@@ -1,0 +1,14 @@
+point(x: 3, y: 4)
+point(x: 13, y: 24)
+true
+false
+3
+active
+running
+done
+5
+E_DIV_ZERO
+Cannot divide by zero
+F3002
+F3009
+F3010

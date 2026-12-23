@@ -16,8 +16,8 @@ cd "$root"
 out="$root/build"
 seed="$root/bootstrap/linux-x86_64/flowc_native"
 
-FLOWC_FLOWB_SIZE=220863
-FLOWVM_FLOWB_SIZE=166268
+FLOWC_FLOWB_SIZE=338749
+FLOWVM_FLOWB_SIZE=204666
 
 fail() { echo "build-and-test.sh: FAIL: $*" >&2; exit 1; }
 note() { echo "build-and-test.sh: $*"; }
@@ -120,9 +120,38 @@ for tool in flowc:compiler/flowc.flow flowvm:runtime/flowvm.flow flowpkg:tools/f
 done
 note "PASS step 2: 5/5 native toolchain binaries built"
 
-# flowc_bytecode SOURCE OUT : compile Flow source to .flowb with native flowc
+# flowc_bytecode SOURCE OUT : compile Flow source to .flowb with native flowc (auto-links Use "<pkg>" modules)
 flowc_bytecode() {
-    native_input compile "$1" > "$out/.in"
+    pkgs=$(awk '/^[[:space:]]*Use[[:space:]]+"[^"]+"[[:space:]]+as[[:space:]]+/ { sub(/^[^"]*"/, ""); sub(/".*/, ""); print }' "$1" | sort -u)
+    if [ -n "$pkgs" ]; then
+        pcnt=$(printf '%s
+' "$pkgs" | wc -l | tr -d ' ')
+        {
+            printf 'compile-modules
+1
+'
+            lines "$1"
+            cat "$1"
+            printf '%s
+' "$pcnt"
+            for pkg in $pkgs; do
+                msrc=""
+                if [ -f "$root/stdlib/$pkg/src/lib.flow" ]; then
+                    msrc="$root/stdlib/$pkg/src/lib.flow"
+                elif [ -f "$root/flow-vendor/$pkg/main.flow" ]; then
+                    msrc="$root/flow-vendor/$pkg/main.flow"
+                else
+                    fail "module package '$pkg' not found for $1"
+                fi
+                printf '%s
+' "$pkg"
+                lines "$msrc"
+                cat "$msrc"
+            done
+        } > "$out/.in"
+    else
+        native_input compile "$1" > "$out/.in"
+    fi
     clean_env "$out/bin/flowc" < "$out/.in" > "$2.hex" 2> "$2.err" || fail "native flowc failed on $1"
     has_marker "$2.hex" FLOWB_HEX_BEGIN || fail "native flowc produced no FLOWB for $1"
     hex_to_bin FLOWB_HEX < "$2.hex" > "$2"

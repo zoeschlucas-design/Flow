@@ -99,6 +99,33 @@ Define ascii alnum with b as whole number returning boolean
     Return result of ascii alpha with (b) or result of ascii digit with (b)
 End definition
 
+Define fe hex nib with b as whole number returning whole number
+    If b is at least 48 and b is at most 57
+        Return b minus 48
+    End if
+    If b is at least 97 and b is at most 102
+        Return b minus 87
+    End if
+    If b is at least 65 and b is at most 70
+        Return b minus 55
+    End if
+    Return 0
+End definition
+
+Define fe decode hex ascii with h as text returning text
+    Set out to ""
+    Set i to 1
+    Set hlen to length of h
+    While i plus 1 is at most hlen
+        Set hi to result of fe hex nib with (byte i of h)
+        Set lo to result of fe hex nib with (byte (i plus 1) of h)
+        Set c to hi multiplied by 16 plus lo
+        Set out to out followed by result of lower ascii char with (c)
+        Increase i by 2
+    End while
+    Return out
+End definition
+
 Define lex line with ln as whole number and src as text returning list of text
     # Returns ("EMPTY"), ("ERR", code, ln, cl, msg), or ("OK", <4*tcnt fields>, eol_col, keep_cnt)
     Set slen to length of src
@@ -121,7 +148,7 @@ Define lex line with ln as whole number and src as text returning list of text
             Set adjacent to false
             Continue
         End if
-        Set punct to b is 40 or b is 41 or b is 44 or b is 46
+        Set punct to b is 40 or b is 41 or b is 44 or b is 46 or b is 39
         If adjacent and not punct
             Return result of build err with ("1001", ln str, "" followed by start col, "Separate words and literals with spaces")
         End if
@@ -254,6 +281,22 @@ Define lex line with ln as whole number and src as text returning list of text
             Append "" to out
             Increase tcnt by 1
             Set last was dot to true
+        Otherwise if b is 39
+            If idx is greater than slen
+                Return result of build err with ("1001", ln str, "" followed by start col, "Expected 's after apostrophe")
+            End if
+            Set nb to byte idx of src
+            If nb is not 115 and nb is not 83
+                Return result of build err with ("1001", ln str, "" followed by start col, "Expected 's after apostrophe")
+            End if
+            Increase idx by 1
+            Increase col by 1
+            Set adjacent to true
+            Append ("" followed by start col) to out
+            Append "P" to out
+            Append "'s" to out
+            Append "" to out
+            Increase tcnt by 1
         Otherwise
             Return result of build err with ("1001", ln str, "" followed by start col, "Invalid character")
         End if
@@ -774,7 +817,7 @@ End definition
 
 Define parse ty with tok col as list of text and tok key as list of text and ln as text and pos as whole number and limit as whole number and coll as boolean returning list of text
     Set cur to pos
-    If result of tok get with (tok key, cur, limit) is "a"
+    If result of tok get with (tok key, cur, limit) is "a" or result of tok get with (tok key, cur, limit) is "an"
         Increase cur by 1
     End if
     If coll and result of tok get with (tok key, cur, limit) is "list" and result of tok get with (tok key, cur plus 1, limit) is "of"
@@ -826,6 +869,19 @@ Define parse ty with tok col as list of text and tok key as list of text and ln 
         Return list of text ("OK", "" followed by (cur plus 1), "5")
     Otherwise if w1 is "error"
         Return list of text ("OK", "" followed by (cur plus 1), "11")
+    End if
+    If cur is below limit and length of w1 is greater than 0 and result of ascii alpha with (byte 1 of w1) and not result of word reserved with (w1, coll)
+        Set cnm to w1
+        Set ccur to cur plus 1
+        While ccur is below limit
+            Set nw to result of tok get with (tok key, ccur, limit)
+            If length of nw is 0 or not result of ascii alpha with (byte 1 of nw) or result of word reserved with (nw, coll)
+                Break
+            End if
+            Set cnm to cnm followed by " " followed by nw
+            Increase ccur by 1
+        End while
+        Return list of text ("OK", "" followed by ccur, "U:" followed by cnm)
     End if
     Return result of build err with ("2001", ln, item cur of tok col, "Expected a Flow type")
 End definition
@@ -1100,6 +1156,120 @@ Define parse atom with tok col as list of text and tok kind as list of text and 
         Append item tlen of tr to out
         Return out
     End if
+    If w is "new" and pos plus 1 is below limit
+        Set rnr to result of parse name with (tok col, tok kind, tok key, ln, pos plus 1, limit, coll)
+        Set was rec new to false
+        Set cur to pos
+        Set rnm to ""
+        If item 1 of rnr is "OK"
+            Set cur to result of parse int str with (item 2 of rnr)
+            Set rnm to item 3 of rnr
+            If result of tok get with (tok key, cur, limit) is "("
+                Set was rec new to true
+            End if
+        End if
+        If was rec new
+        Increase cur by 1
+        Set flds ir to list of text ()
+        Set fcnt to 0
+        If result of tok get with (tok key, cur, limit) is ")"
+            Increase cur by 1
+        Otherwise
+            While true
+                Set fnr to result of parse name until with (tok col, tok kind, tok key, ln, cur, limit, coll, "is")
+                If item 1 of fnr is "ERR"
+                    Return fnr
+                End if
+                Set cur to result of parse int str with (item 2 of fnr)
+                Set fnm to item 3 of fnr
+                If result of tok get with (tok key, cur, limit) is not "is"
+                    Return result of build err with ("1002", ln, item cur of tok col, "Expected 'is' after field name")
+                End if
+                Set fer to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, cur plus 1, limit, coll, 0)
+                If item 1 of fer is "ERR"
+                    Return fer
+                End if
+                Set felen to length of fer
+                Set cur to result of parse int str with (item felen of fer)
+                Append "E_REC_FLD" to flds ir
+                Append fnm to flds ir
+                Set i to 1
+                While i is below felen
+                    Append item i of fer to flds ir
+                    Increase i by 1
+                End while
+                Increase fcnt by 1
+                If result of tok get with (tok key, cur, limit) is ","
+                    Increase cur by 1
+                Otherwise
+                    Break
+                End if
+            End while
+            If result of tok get with (tok key, cur, limit) is not ")"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected ')' in record construction")
+            End if
+            Increase cur by 1
+        End if
+        Set out to list of text ("E_REC_NEW", ln, cl, rnm, "" followed by fcnt)
+        Set i to 1
+        While i is at most length of flds ir
+            Append item i of flds ir to out
+            Increase i by 1
+        End while
+        Append ("" followed by cur) to out
+        Return out
+        End if
+    End if
+    If w is "field" and pos plus 1 is below limit
+        Set fnr to result of parse name until with (tok col, tok kind, tok key, ln, pos plus 1, limit, coll, "of")
+        Set has fld kw to false
+        Set cur to pos
+        Set fnm to ""
+        If item 1 of fnr is "OK"
+            Set cur to result of parse int str with (item 2 of fnr)
+            Set fnm to item 3 of fnr
+            If result of tok get with (tok key, cur, limit) is "of"
+                Set has fld kw to true
+            End if
+        End if
+        If has fld kw
+        Set tr to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, cur plus 1, limit, coll)
+        If item 1 of tr is "ERR"
+            Return tr
+        End if
+        Set tlen to length of tr
+        Set out to list of text ("E_FIELD", ln, cl, fnm)
+        Set i to 1
+        While i is below tlen
+            Append item i of tr to out
+            Increase i by 1
+        End while
+        Append item tlen of tr to out
+        Return out
+        End if
+    End if
+    If w is "choice" and pos plus 1 is below limit
+        Set cnr to result of parse name until with (tok col, tok kind, tok key, ln, pos plus 1, limit, coll, "of")
+        Set has ch kw to false
+        Set cur to pos
+        Set cnm to ""
+        If item 1 of cnr is "OK"
+            Set cur to result of parse int str with (item 2 of cnr)
+            Set cnm to item 3 of cnr
+            If result of tok get with (tok key, cur, limit) is "of"
+                Set has ch kw to true
+            End if
+        End if
+        If has ch kw
+        Set vnr to result of parse name with (tok col, tok kind, tok key, ln, cur plus 1, limit, coll)
+        If item 1 of vnr is "ERR"
+            Return vnr
+        End if
+        Set cur to result of parse int str with (item 2 of vnr)
+        Set vnm to item 3 of vnr
+        Return list of text ("E_CHOICE", ln, cl, cnm, vnm, "" followed by cur)
+        End if
+    End if
     If w is "result" and result of tok get with (tok key, pos plus 1, limit) is "of"
         Set nr to result of parse name with (tok col, tok kind, tok key, ln, pos plus 2, limit, coll)
         If item 1 of nr is "ERR"
@@ -1107,6 +1277,16 @@ Define parse atom with tok col as list of text and tok kind as list of text and 
         End if
         Set cur to result of parse int str with (item 2 of nr)
         Set fnm to item 3 of nr
+        Set qalias to ""
+        If result of tok get with (tok key, cur, limit) is "'s"
+            Set qalias to fnm
+            Set nr2 to result of parse name with (tok col, tok kind, tok key, ln, cur plus 1, limit, coll)
+            If item 1 of nr2 is "ERR"
+                Return nr2
+            End if
+            Set cur to result of parse int str with (item 2 of nr2)
+            Set fnm to item 3 of nr2
+        End if
         Set args ir to list of text ()
         Set acnt to 0
         If result of tok get with (tok key, cur, limit) is "with"
@@ -1139,7 +1319,21 @@ Define parse atom with tok col as list of text and tok kind as list of text and 
             End if
             Increase cur by 1
         End if
-        Set out to list of text ("E_CALL", ln, cl, fnm, "" followed by acnt)
+        Set out to list of text ()
+        If length of qalias is greater than 0
+            Append "E_QCALL" to out
+            Append ln to out
+            Append cl to out
+            Append qalias to out
+            Append fnm to out
+            Append ("" followed by acnt) to out
+        Otherwise
+            Append "E_CALL" to out
+            Append ln to out
+            Append cl to out
+            Append fnm to out
+            Append ("" followed by acnt) to out
+        End if
         Set i to 1
         While i is at most length of args ir
             Append item i of args ir to out
@@ -1464,6 +1658,9 @@ Define parse block with tok col as list of text and tok kind as list of text and
     Set scnt to 0
     Set defs ir to list of text ()
     Set dcnt to 0
+    Set rec ir to list of text ()
+    Set enum ir to list of text ()
+    Set mod ir to list of text ()
     While lidx is at most total lines
         Set pos to item lidx of line start
         Set limit to item lidx of line lim
@@ -1489,13 +1686,61 @@ Define parse block with tok col as list of text and tok kind as list of text and
             Set wcnt to 2
             Set op to "setentry"
         End if
-        If op is "else" or op is "elseif" or op is "endif" or op is "endrepeat" or op is "endwhile" or op is "enddef" or op is "endfor"
+        If phrase is "set" and result of tok get with (tok key, pos plus 1, limit) is "field"
+            Set wcnt to 2
+            Set op to "setfield"
+        End if
+        If phrase is "define" and result of tok get with (tok key, pos plus 1, limit) is "record"
+            Set wcnt to 2
+            Set op to "defrecord"
+        End if
+        If phrase is "define" and result of tok get with (tok key, pos plus 1, limit) is "choice"
+            Set wcnt to 2
+            Set op to "defchoice"
+        End if
+        If phrase is "end" and result of tok get with (tok key, pos plus 1, limit) is "match"
+            Set wcnt to 2
+            Set op to "endmatch"
+        End if
+        If phrase is "end" and result of tok get with (tok key, pos plus 1, limit) is "try"
+            Set wcnt to 2
+            Set op to "endtry"
+        End if
+        If phrase is "when" and result of tok get with (tok key, pos plus 1, limit) is not "is"
+            Set wcnt to 1
+            Set op to "when"
+        End if
+        If phrase is "on" and result of tok get with (tok key, pos plus 1, limit) is "error"
+            Set wcnt to 2
+            Set op to "onerror"
+        End if
+        If phrase is "match" and result of tok get with (tok key, pos plus 1, limit) is not "is"
+            Set wcnt to 1
+            Set op to "match"
+        End if
+        If phrase is "try" and limit is pos plus 1
+            Set wcnt to 1
+            Set op to "try"
+        End if
+        If phrase is "fail" and result of tok get with (tok key, pos plus 1, limit) is "with"
+            Set wcnt to 1
+            Set op to "fail"
+        End if
+        If phrase is "use" and pos plus 1 is below limit and item (pos plus 1) of tok kind is "S"
+            Set wcnt to 1
+            Set op to "use"
+        End if
+        If depth is 0 and phrase is "export" and result of tok get with (tok key, pos plus 1, limit) is not "is"
+            Set wcnt to 1
+            Set op to "export"
+        End if
+        If op is "else" or op is "elseif" or op is "endif" or op is "endrepeat" or op is "endwhile" or op is "enddef" or op is "endfor" or op is "when" or op is "endmatch" or op is "onerror" or op is "endtry"
             If depth is 0
                 Return result of build err with ("1003", ln, cl, "Unexpected block marker")
             End if
             Break
         End if
-        Set known stmt to op is "say" or op is "append" or op is "foreach" or op is "setentry" or op is "rementry" or op is "set" or op is "add" or op is "sub" or op is "mul" or op is "div" or op is "ask" or op is "run" or op is "return" or op is "break" or op is "continue" or op is "halt" or op is "define" or op is "if" or op is "while" or op is "repeat"
+        Set known stmt to op is "say" or op is "append" or op is "foreach" or op is "setentry" or op is "rementry" or op is "setfield" or op is "defrecord" or op is "defchoice" or op is "match" or op is "try" or op is "fail" or op is "use" or op is "export" or op is "set" or op is "add" or op is "sub" or op is "mul" or op is "div" or op is "ask" or op is "run" or op is "return" or op is "break" or op is "continue" or op is "halt" or op is "define" or op is "if" or op is "while" or op is "repeat"
         If not known stmt
             If phrase is "end"
                 Return result of build err with ("1003", ln, cl, "Unknown end marker")
@@ -1509,6 +1754,441 @@ Define parse block with tok col as list of text and tok kind as list of text and
         End if
         Set cur to pos plus wcnt
         Increase lidx by 1
+        If op is "defrecord"
+            If depth is not 0
+                Return result of build err with ("1003", ln, cl, "Record definitions must be at top level")
+            End if
+            Set rnr to result of parse name with (tok col, tok kind, tok key, ln, cur, limit, coll)
+            If item 1 of rnr is "ERR"
+                Return rnr
+            End if
+            Set cur to result of parse int str with (item 2 of rnr)
+            Set rnm to item 3 of rnr
+            If cur is not limit
+                Return result of build err with ("1002", ln, item cur of tok col, "Unexpected trailing token")
+            End if
+            Set rfnames to list of text ()
+            Set rftys to list of text ()
+            Set closed rec to false
+            While lidx is at most total lines
+                Set fpos to item lidx of line start
+                Set flim to item lidx of line lim
+                Set fln to item lidx of line num
+                Set fw1 to result of tok get with (tok key, fpos, flim)
+                Set fw2 to result of tok get with (tok key, fpos plus 1, flim)
+                If fw1 is "end" and fw2 is "record"
+                    If fpos plus 2 is not flim
+                        Return result of build err with ("1002", fln, item (fpos plus 2) of tok col, "Unexpected trailing token")
+                    End if
+                    Increase lidx by 1
+                    Set closed rec to true
+                    Break
+                End if
+                Set fnr to result of parse name until with (tok col, tok kind, tok key, fln, fpos, flim, coll, "is")
+                If item 1 of fnr is "ERR"
+                    Return fnr
+                End if
+                Set fcur to result of parse int str with (item 2 of fnr)
+                Set fnm to item 3 of fnr
+                If result of tok get with (tok key, fcur, flim) is not "is"
+                    Return result of build err with ("1002", fln, item fcur of tok col, "Expected 'is' in record field")
+                End if
+                Set ftr to result of parse ty with (tok col, tok key, fln, fcur plus 1, flim, coll)
+                If item 1 of ftr is "ERR"
+                    Return ftr
+                End if
+                Set fcur to result of parse int str with (item 2 of ftr)
+                If fcur is not flim
+                    Return result of build err with ("1002", fln, item fcur of tok col, "Unexpected trailing token")
+                End if
+                Append fnm to rfnames
+                Append item 3 of ftr to rftys
+                Increase lidx by 1
+            End while
+            If not closed rec
+                Return result of build err with ("1003", ln, cl, "Missing 'End record'")
+            End if
+            Append "REC_DEF" to rec ir
+            Append ln to rec ir
+            Append cl to rec ir
+            Append rnm to rec ir
+            Append ("" followed by length of rfnames) to rec ir
+            Set fi to 1
+            While fi is at most length of rfnames
+                Append item fi of rfnames to rec ir
+                Append item fi of rftys to rec ir
+                Increase fi by 1
+            End while
+            Continue
+        End if
+        If op is "defchoice"
+            If depth is not 0
+                Return result of build err with ("1003", ln, cl, "Choice definitions must be at top level")
+            End if
+            Set cnr to result of parse name with (tok col, tok kind, tok key, ln, cur, limit, coll)
+            If item 1 of cnr is "ERR"
+                Return cnr
+            End if
+            Set cur to result of parse int str with (item 2 of cnr)
+            Set cnm to item 3 of cnr
+            If cur is not limit
+                Return result of build err with ("1002", ln, item cur of tok col, "Unexpected trailing token")
+            End if
+            Set vnames to list of text ()
+            Set closed ch to false
+            While lidx is at most total lines
+                Set vpos to item lidx of line start
+                Set vlim to item lidx of line lim
+                Set vln to item lidx of line num
+                Set vw1 to result of tok get with (tok key, vpos, vlim)
+                Set vw2 to result of tok get with (tok key, vpos plus 1, vlim)
+                If vw1 is "end" and vw2 is "choice"
+                    If vpos plus 2 is not vlim
+                        Return result of build err with ("1002", vln, item (vpos plus 2) of tok col, "Unexpected trailing token")
+                    End if
+                    Increase lidx by 1
+                    Set closed ch to true
+                    Break
+                End if
+                Set vnr to result of parse name with (tok col, tok kind, tok key, vln, vpos, vlim, coll)
+                If item 1 of vnr is "ERR"
+                    Return vnr
+                End if
+                Set vcur to result of parse int str with (item 2 of vnr)
+                If vcur is not vlim
+                    Return result of build err with ("1002", vln, item vcur of tok col, "Unexpected trailing token")
+                End if
+                Append item 3 of vnr to vnames
+                Increase lidx by 1
+            End while
+            If not closed ch
+                Return result of build err with ("1003", ln, cl, "Missing 'End choice'")
+            End if
+            If length of vnames is 0
+                Return result of build err with ("1002", ln, cl, "Choice must have at least one variant")
+            End if
+            Append "ENUM_DEF" to enum ir
+            Append ln to enum ir
+            Append cl to enum ir
+            Append cnm to enum ir
+            Append ("" followed by length of vnames) to enum ir
+            Set vi to 1
+            While vi is at most length of vnames
+                Append item vi of vnames to enum ir
+                Increase vi by 1
+            End while
+            Continue
+        End if
+        If op is "use"
+            If depth is not 0
+                Return result of build err with ("1003", ln, cl, "Use statements must be at top level")
+            End if
+            Set pkg name to result of fe decode hex ascii with (item cur of tok extra)
+            Increase cur by 1
+            If result of tok get with (tok key, cur, limit) is not "as"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected 'as' in Use statement")
+            End if
+            Set anr to result of parse name with (tok col, tok kind, tok key, ln, cur plus 1, limit, coll)
+            If item 1 of anr is "ERR"
+                Return anr
+            End if
+            Set cur to result of parse int str with (item 2 of anr)
+            If cur is not limit
+                Return result of build err with ("1002", ln, item cur of tok col, "Unexpected trailing token")
+            End if
+            Append "MOD_USE" to mod ir
+            Append ln to mod ir
+            Append cl to mod ir
+            Append pkg name to mod ir
+            Append item 3 of anr to mod ir
+            Continue
+        End if
+        If op is "export"
+            If depth is not 0
+                Return result of build err with ("1003", ln, cl, "Export statements must be at top level")
+            End if
+            Set enr to result of parse name with (tok col, tok kind, tok key, ln, cur, limit, coll)
+            If item 1 of enr is "ERR"
+                Return enr
+            End if
+            Set cur to result of parse int str with (item 2 of enr)
+            If cur is not limit
+                Return result of build err with ("1002", ln, item cur of tok col, "Unexpected trailing token")
+            End if
+            Append "MOD_EXP" to mod ir
+            Append ln to mod ir
+            Append cl to mod ir
+            Append item 3 of enr to mod ir
+            Continue
+        End if
+        If op is "setfield"
+            Set fnr to result of parse name until with (tok col, tok kind, tok key, ln, cur, limit, coll, "of")
+            If item 1 of fnr is "ERR"
+                Return fnr
+            End if
+            Set cur to result of parse int str with (item 2 of fnr)
+            Set fnm to item 3 of fnr
+            If result of tok get with (tok key, cur, limit) is not "of"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected 'of' in Set field")
+            End if
+            Set vnr to result of parse name until with (tok col, tok kind, tok key, ln, cur plus 1, limit, coll, "to")
+            If item 1 of vnr is "ERR"
+                Return vnr
+            End if
+            Set cur to result of parse int str with (item 2 of vnr)
+            Set vnm to item 3 of vnr
+            If result of tok get with (tok key, cur, limit) is not "to"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected 'to' in Set field")
+            End if
+            Set ver to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, cur plus 1, limit, coll, 0)
+            If item 1 of ver is "ERR"
+                Return ver
+            End if
+            Set vlen to length of ver
+            If result of parse int str with (item vlen of ver) is not limit
+                Set bpos to result of parse int str with (item vlen of ver)
+                Return result of build err with ("1002", ln, item bpos of tok col, "Unexpected trailing token")
+            End if
+            Append "S_SET_FIELD" to body ir
+            Append ln to body ir
+            Append cl to body ir
+            Append vnm to body ir
+            Append fnm to body ir
+            Set i to 1
+            While i is below vlen
+                Append item i of ver to body ir
+                Increase i by 1
+            End while
+            Increase scnt by 1
+            Continue
+        End if
+        If op is "match"
+            Set ter to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, cur, limit, coll, 0)
+            If item 1 of ter is "ERR"
+                Return ter
+            End if
+            Set tlen to length of ter
+            If result of parse int str with (item tlen of ter) is not limit
+                Set bpos to result of parse int str with (item tlen of ter)
+                Return result of build err with ("1002", ln, item bpos of tok col, "Unexpected trailing token")
+            End if
+            Set marms ir to list of text ()
+            Set macnt to 0
+            Set moth ir to list of text ()
+            Set has oth to "0"
+            While lidx is at most total lines
+                Set mpos to item lidx of line start
+                Set mlim to item lidx of line lim
+                Set mln to item lidx of line num
+                Set mw1 to result of tok get with (tok key, mpos, mlim)
+                Set mw2 to result of tok get with (tok key, mpos plus 1, mlim)
+                If mw1 is "when"
+                    If has oth is "1"
+                        Return result of build err with ("1003", mln, item mpos of tok col, "'When' cannot appear after 'Otherwise'")
+                    End if
+                    Set vnr to result of parse name with (tok col, tok kind, tok key, mln, mpos plus 1, mlim, coll)
+                    If item 1 of vnr is "ERR"
+                        Return vnr
+                    End if
+                    Set mcur to result of parse int str with (item 2 of vnr)
+                    If mcur is not mlim
+                        Return result of build err with ("1002", mln, item mcur of tok col, "Unexpected trailing token")
+                    End if
+                    Increase lidx by 1
+                    Set abr to result of parse block with (tok col, tok kind, tok key, tok extra, line num, line start, line lim, lidx, depth plus 1, coll)
+                    If item 1 of abr is "ERR"
+                        Return abr
+                    End if
+                    Set ablen to length of abr
+                    Set lidx to result of parse int str with (item (ablen minus 1) of abr)
+                    Set abscnt to item ablen of abr
+                    Append "S_WHEN" to marms ir
+                    Append item 3 of vnr to marms ir
+                    Append "BLK" to marms ir
+                    Append abscnt to marms ir
+                    Set bi to 1
+                    While bi is at most (ablen minus 2)
+                        Append item bi of abr to marms ir
+                        Increase bi by 1
+                    End while
+                    Increase macnt by 1
+                Otherwise if mw1 is "otherwise" or mw1 is "else"
+                    If has oth is "1"
+                        Return result of build err with ("1003", mln, item mpos of tok col, "Duplicate 'Otherwise' arm in Match")
+                    End if
+                    If mpos plus 1 is not mlim
+                        Return result of build err with ("1002", mln, item (mpos plus 1) of tok col, "Unexpected trailing token")
+                    End if
+                    Increase lidx by 1
+                    Set obr to result of parse block with (tok col, tok kind, tok key, tok extra, line num, line start, line lim, lidx, depth plus 1, coll)
+                    If item 1 of obr is "ERR"
+                        Return obr
+                    End if
+                    Set oblen to length of obr
+                    Set lidx to result of parse int str with (item (oblen minus 1) of obr)
+                    Set obscnt to item oblen of obr
+                    Append "BLK" to moth ir
+                    Append obscnt to moth ir
+                    Set bi to 1
+                    While bi is at most (oblen minus 2)
+                        Append item bi of obr to moth ir
+                        Increase bi by 1
+                    End while
+                    Set has oth to "1"
+                Otherwise
+                    Break
+                End if
+            End while
+            Set cr to result of check close with (tok col, tok key, line num, line start, line lim, lidx, "end", "match", ln, cl)
+            If item 1 of cr is "ERR"
+                Return cr
+            End if
+            Increase lidx by 1
+            Append "S_MATCH" to body ir
+            Append ln to body ir
+            Append cl to body ir
+            Set i to 1
+            While i is below tlen
+                Append item i of ter to body ir
+                Increase i by 1
+            End while
+            Append "S_MATCH_ARMS" to body ir
+            Append ("" followed by macnt) to body ir
+            Set i to 1
+            While i is at most length of marms ir
+                Append item i of marms ir to body ir
+                Increase i by 1
+            End while
+            Append "S_MATCH_OTH" to body ir
+            Append has oth to body ir
+            Set i to 1
+            While i is at most length of moth ir
+                Append item i of moth ir to body ir
+                Increase i by 1
+            End while
+            Increase scnt by 1
+            Continue
+        End if
+        If op is "try"
+            Set tbr to result of parse block with (tok col, tok kind, tok key, tok extra, line num, line start, line lim, lidx, depth plus 1, coll)
+            If item 1 of tbr is "ERR"
+                Return tbr
+            End if
+            Set tblen to length of tbr
+            Set lidx to result of parse int str with (item (tblen minus 1) of tbr)
+            Set tbscnt to item tblen of tbr
+            If lidx is greater than total lines
+                Return result of build err with ("1003", ln, cl, "Missing 'On error' in Try block")
+            End if
+            Set opos to item lidx of line start
+            Set olim to item lidx of line lim
+            Set oln to item lidx of line num
+            If result of tok get with (tok key, opos, olim) is not "on" or result of tok get with (tok key, opos plus 1, olim) is not "error" or result of tok get with (tok key, opos plus 2, olim) is not "as"
+                Return result of build err with ("1003", oln, item opos of tok col, "Expected 'On error as <name>'")
+            End if
+            Set enr to result of parse name with (tok col, tok kind, tok key, oln, opos plus 3, olim, coll)
+            If item 1 of enr is "ERR"
+                Return enr
+            End if
+            Set ocur to result of parse int str with (item 2 of enr)
+            If ocur is not olim
+                Return result of build err with ("1002", oln, item ocur of tok col, "Unexpected trailing token")
+            End if
+            Set err nm to item 3 of enr
+            Increase lidx by 1
+            Set cbr to result of parse block with (tok col, tok kind, tok key, tok extra, line num, line start, line lim, lidx, depth plus 1, coll)
+            If item 1 of cbr is "ERR"
+                Return cbr
+            End if
+            Set cblen to length of cbr
+            Set lidx to result of parse int str with (item (cblen minus 1) of cbr)
+            Set cbscnt to item cblen of cbr
+            Set cr to result of check close with (tok col, tok key, line num, line start, line lim, lidx, "end", "try", ln, cl)
+            If item 1 of cr is "ERR"
+                Return cr
+            End if
+            Increase lidx by 1
+            Append "S_TRY" to body ir
+            Append ln to body ir
+            Append cl to body ir
+            Append "BLK" to body ir
+            Append tbscnt to body ir
+            Set bi to 1
+            While bi is at most (tblen minus 2)
+                Append item bi of tbr to body ir
+                Increase bi by 1
+            End while
+            Append "S_CATCH" to body ir
+            Append err nm to body ir
+            Append "BLK" to body ir
+            Append cbscnt to body ir
+            Set bi to 1
+            While bi is at most (cblen minus 2)
+                Append item bi of cbr to body ir
+                Increase bi by 1
+            End while
+            Increase scnt by 1
+            Continue
+        End if
+        If op is "fail"
+            If result of tok get with (tok key, cur, limit) is not "with" or result of tok get with (tok key, cur plus 1, limit) is not "code"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected 'Fail with code <text> and message <text>'")
+            End if
+            Increase cur by 2
+            Set split to 0
+            Set pdepth to 0
+            Set scan to cur
+            While scan plus 1 is below limit
+                Set sw to item scan of tok key
+                If sw is "("
+                    Increase pdepth by 1
+                Otherwise if sw is ")"
+                    If pdepth is greater than 0
+                        Decrease pdepth by 1
+                    End if
+                Otherwise if pdepth is 0 and sw is "and" and item (scan plus 1) of tok key is "message"
+                    Set split to scan
+                    Break
+                End if
+                Increase scan by 1
+            End while
+            If split is 0
+                Return result of build err with ("1002", ln, cl, "Expected 'and message' in Fail statement")
+            End if
+            Set cer to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, cur, split, coll, 0)
+            If item 1 of cer is "ERR"
+                Return cer
+            End if
+            Set clen to length of cer
+            If result of parse int str with (item clen of cer) is not split
+                Set bpos to result of parse int str with (item clen of cer)
+                Return result of build err with ("1002", ln, item bpos of tok col, "Unexpected token before 'and message'")
+            End if
+            Set mer to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, split plus 2, limit, coll, 0)
+            If item 1 of mer is "ERR"
+                Return mer
+            End if
+            Set mlen to length of mer
+            If result of parse int str with (item mlen of mer) is not limit
+                Set bpos to result of parse int str with (item mlen of mer)
+                Return result of build err with ("1002", ln, item bpos of tok col, "Unexpected trailing token")
+            End if
+            Append "S_FAIL" to body ir
+            Append ln to body ir
+            Append cl to body ir
+            Set i to 1
+            While i is below clen
+                Append item i of cer to body ir
+                Increase i by 1
+            End while
+            Set i to 1
+            While i is below mlen
+                Append item i of mer to body ir
+                Increase i by 1
+            End while
+            Increase scnt by 1
+            Continue
+        End if
         If op is "define"
             If depth is not 0
                 Return result of build err with ("1003", ln, cl, "Definitions must be at top level")
@@ -1961,6 +2641,16 @@ Define parse block with tok col as list of text and tok kind as list of text and
             End if
             Set cur to result of parse int str with (item 2 of nr)
             Set pnm to item 3 of nr
+            Set rqalias to ""
+            If result of tok get with (tok key, cur, limit) is "'s"
+                Set rqalias to pnm
+                Set nr2 to result of parse name with (tok col, tok kind, tok key, ln, cur plus 1, limit, coll)
+                If item 1 of nr2 is "ERR"
+                    Return nr2
+                End if
+                Set cur to result of parse int str with (item 2 of nr2)
+                Set pnm to item 3 of nr2
+            End if
             Set args ir to list of text ()
             Set acnt to 0
             If result of tok get with (tok key, cur, limit) is "with"
@@ -1988,11 +2678,20 @@ Define parse block with tok col as list of text and tok kind as list of text and
             If cur is not limit
                 Return result of build err with ("1002", ln, item cur of tok col, "Unexpected trailing token")
             End if
-            Append "S_RUN" to body ir
-            Append ln to body ir
-            Append cl to body ir
-            Append pnm to body ir
-            Append ("" followed by acnt) to body ir
+            If length of rqalias is greater than 0
+                Append "S_QRUN" to body ir
+                Append ln to body ir
+                Append cl to body ir
+                Append rqalias to body ir
+                Append pnm to body ir
+                Append ("" followed by acnt) to body ir
+            Otherwise
+                Append "S_RUN" to body ir
+                Append ln to body ir
+                Append cl to body ir
+                Append pnm to body ir
+                Append ("" followed by acnt) to body ir
+            End if
             Set i to 1
             While i is at most length of args ir
                 Append item i of args ir to body ir
@@ -2051,6 +2750,21 @@ Define parse block with tok col as list of text and tok kind as list of text and
     End while
     If depth is 0
         Set out to list of text ("OK", "0", "" followed by dcnt)
+        Set i to 1
+        While i is at most length of mod ir
+            Append item i of mod ir to out
+            Increase i by 1
+        End while
+        Set i to 1
+        While i is at most length of rec ir
+            Append item i of rec ir to out
+            Increase i by 1
+        End while
+        Set i to 1
+        While i is at most length of enum ir
+            Append item i of enum ir to out
+            Increase i by 1
+        End while
         Set i to 1
         While i is at most length of defs ir
             Append item i of defs ir to out
