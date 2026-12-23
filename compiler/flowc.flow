@@ -1685,6 +1685,9 @@ Define parse atom with tok col as list of text and tok kind as list of text and 
         Append item tlen of tr to out
         Return out
     End if
+    If w is "new" and result of tok get with (tok key, pos plus 1, limit) is "channel"
+        Return list of text ("E_CALL", ln, cl, "channel new", "0", "" followed by (pos plus 2))
+    End if
     If w is "new" and pos plus 1 is below limit
         Set rnr to result of parse name with (tok col, tok kind, tok key, ln, pos plus 1, limit, coll)
         Set was rec new to false
@@ -1798,6 +1801,176 @@ Define parse atom with tok col as list of text and tok kind as list of text and 
         Set vnm to item 3 of vnr
         Return list of text ("E_CHOICE", ln, cl, cnm, vnm, "" followed by cur)
         End if
+    End if
+    If w is "parse" and result of tok get with (tok key, pos plus 1, limit) is "json"
+        Set ar to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, pos plus 2, limit, coll)
+        If item 1 of ar is "ERR"
+            Return ar
+        End if
+        Set alen to length of ar
+        Set out to list of text ("E_CALL", ln, cl, "json parse", "1")
+        Set i to 1
+        While i is below alen
+            Append item i of ar to out
+            Increase i by 1
+        End while
+        Append item alen of ar to out
+        Return out
+    End if
+    If w is "format" and result of tok get with (tok key, pos plus 1, limit) is "json"
+        Set ar to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, pos plus 2, limit, coll)
+        If item 1 of ar is "ERR"
+            Return ar
+        End if
+        Set alen to length of ar
+        Set out to list of text ("E_CALL", ln, cl, "json format", "1")
+        Set i to 1
+        While i is below alen
+            Append item i of ar to out
+            Increase i by 1
+        End while
+        Append item alen of ar to out
+        Return out
+    End if
+    If w is "json" and result of tok get with (tok key, pos plus 1, limit) is "field"
+        Set kr to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, pos plus 2, limit, coll, 0)
+        If item 1 of kr is "ERR"
+            Return kr
+        End if
+        Set klen to length of kr
+        Set cur to result of parse int str with (item klen of kr)
+        If result of tok get with (tok key, cur, limit) is not "of"
+            Return result of build err with ("1002", ln, item cur of tok col, "Expected 'of' in json field")
+        End if
+        Set tr to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, cur plus 1, limit, coll)
+        If item 1 of tr is "ERR"
+            Return tr
+        End if
+        Set tlen to length of tr
+        Set out to list of text ("E_CALL", ln, cl, "json get", "2")
+        Set i to 1
+        While i is below tlen
+            Append item i of tr to out
+            Increase i by 1
+        End while
+        Set i to 1
+        While i is below klen
+            Append item i of kr to out
+            Increase i by 1
+        End while
+        Append item tlen of tr to out
+        Return out
+    End if
+    If w is "http" and result of tok get with (tok key, pos plus 1, limit) is "get"
+        Set ur to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, pos plus 2, limit, coll)
+        If item 1 of ur is "ERR"
+            Return ur
+        End if
+        Set ulen to length of ur
+        Set out to list of text ("E_CALL", ln, cl, "http get", "1")
+        Set i to 1
+        While i is below ulen
+            Append item i of ur to out
+            Increase i by 1
+        End while
+        Append item ulen of ur to out
+        Return out
+    End if
+    If w is "http" and result of tok get with (tok key, pos plus 1, limit) is "post"
+        Set ur to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, pos plus 2, limit, coll, 0)
+        If item 1 of ur is "ERR"
+            Return ur
+        End if
+        Set ulen to length of ur
+        Set cur to result of parse int str with (item ulen of ur)
+        If result of tok get with (tok key, cur, limit) is not "with"
+            Return result of build err with ("1002", ln, item cur of tok col, "Expected 'with' in http post")
+        End if
+        Set br to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, cur plus 1, limit, coll)
+        If item 1 of br is "ERR"
+            Return br
+        End if
+        Set blen to length of br
+        Set out to list of text ("E_CALL", ln, cl, "http post", "2")
+        Set i to 1
+        While i is below ulen
+            Append item i of ur to out
+            Increase i by 1
+        End while
+        Set i to 1
+        While i is below blen
+            Append item i of br to out
+            Increase i by 1
+        End while
+        Append item blen of br to out
+        Return out
+    End if
+    If w is "receive" and result of tok get with (tok key, pos plus 1, limit) is "from" and result of tok get with (tok key, pos plus 2, limit) is "channel"
+        Set cr to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, pos plus 3, limit, coll)
+        If item 1 of cr is "ERR"
+            Return cr
+        End if
+        Set clen to length of cr
+        Set out to list of text ("E_CALL", ln, cl, "channel recv", "2")
+        Set i to 1
+        While i is below clen
+            Append item i of cr to out
+            Increase i by 1
+        End while
+        Append "E_WHL" to out
+        Append ln to out
+        Append cl to out
+        Append "5000" to out
+        Append item clen of cr to out
+        Return out
+    End if
+    If w is "spawn" and result of tok get with (tok key, pos plus 1, limit) is "task"
+        Set fr to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, pos plus 2, limit, coll, 0)
+        If item 1 of fr is "ERR"
+            Return fr
+        End if
+        Set flen to length of fr
+        Set cur to result of parse int str with (item flen of fr)
+        If result of tok get with (tok key, cur, limit) is not "with"
+            Return result of build err with ("1002", ln, item cur of tok col, "Expected 'with' in spawn task")
+        End if
+        Set ar to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, cur plus 1, limit, coll)
+        If item 1 of ar is "ERR"
+            Return ar
+        End if
+        Set alen to length of ar
+        Set out to list of text ("E_CALL", ln, cl, "task spawn", "2")
+        Set i to 1
+        While i is below flen
+            Append item i of fr to out
+            Increase i by 1
+        End while
+        Set i to 1
+        While i is below alen
+            Append item i of ar to out
+            Increase i by 1
+        End while
+        Append item alen of ar to out
+        Return out
+    End if
+    If w is "join" and result of tok get with (tok key, pos plus 1, limit) is "task"
+        Set tr to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, pos plus 2, limit, coll)
+        If item 1 of tr is "ERR"
+            Return tr
+        End if
+        Set tlen to length of tr
+        Set out to list of text ("E_CALL", ln, cl, "task join", "2")
+        Set i to 1
+        While i is below tlen
+            Append item i of tr to out
+            Increase i by 1
+        End while
+        Append "E_WHL" to out
+        Append ln to out
+        Append cl to out
+        Append "5000" to out
+        Append item tlen of tr to out
+        Return out
     End if
     If w is "result" and result of tok get with (tok key, pos plus 1, limit) is "of"
         Set nr to result of parse name with (tok col, tok kind, tok key, ln, pos plus 2, limit, coll)
@@ -2199,6 +2372,10 @@ Define parse block with tok col as list of text and tok kind as list of text and
         Set wcnt to result of op wcnt with (lp)
         Set op to result of op kind with (lp)
         Set phrase to result of tok get with (tok key, pos, limit)
+        If phrase is "send"
+            Set wcnt to 1
+            Set op to "sendchannel"
+        End if
         If coll and phrase is "append"
             Set wcnt to 1
             Set op to "append"
@@ -2269,7 +2446,7 @@ Define parse block with tok col as list of text and tok kind as list of text and
             End if
             Break
         End if
-        Set known stmt to op is "say" or op is "append" or op is "foreach" or op is "setentry" or op is "rementry" or op is "setfield" or op is "defrecord" or op is "defchoice" or op is "match" or op is "try" or op is "fail" or op is "use" or op is "export" or op is "set" or op is "add" or op is "sub" or op is "mul" or op is "div" or op is "ask" or op is "run" or op is "return" or op is "break" or op is "continue" or op is "halt" or op is "define" or op is "if" or op is "while" or op is "repeat"
+        Set known stmt to op is "say" or op is "sendchannel" or op is "append" or op is "foreach" or op is "setentry" or op is "rementry" or op is "setfield" or op is "defrecord" or op is "defchoice" or op is "match" or op is "try" or op is "fail" or op is "use" or op is "export" or op is "set" or op is "add" or op is "sub" or op is "mul" or op is "div" or op is "ask" or op is "run" or op is "return" or op is "break" or op is "continue" or op is "halt" or op is "define" or op is "if" or op is "while" or op is "repeat"
         If not known stmt
             If phrase is "end"
                 Return result of build err with ("1003", ln, cl, "Unknown end marker")
@@ -3077,6 +3254,47 @@ Define parse block with tok col as list of text and tok kind as list of text and
             Increase scnt by 1
             Continue
         End if
+        If op is "sendchannel"
+            Set mr to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, cur, limit, coll, 0)
+            If item 1 of mr is "ERR"
+                Return mr
+            End if
+            Set mlen to length of mr
+            Set cur to result of parse int str with (item mlen of mr)
+            If result of tok get with (tok key, cur, limit) is not "to"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected 'to' in Send statement")
+            End if
+            Increase cur by 1
+            If result of tok get with (tok key, cur, limit) is not "channel"
+                Return result of build err with ("1002", ln, item cur of tok col, "Expected 'channel' in Send statement")
+            End if
+            Set cr to result of parse atom with (tok col, tok kind, tok key, tok extra, ln, cur plus 1, limit, coll)
+            If item 1 of cr is "ERR"
+                Return cr
+            End if
+            Set clen to length of cr
+            Set epos to result of parse int str with (item clen of cr)
+            If epos is not limit
+                Return result of build err with ("1002", ln, item epos of tok col, "Unexpected trailing token")
+            End if
+            Append "S_RUN" to body ir
+            Append ln to body ir
+            Append cl to body ir
+            Append "channel send" to body ir
+            Append "2" to body ir
+            Set i to 1
+            While i is below clen
+                Append item i of cr to body ir
+                Increase i by 1
+            End while
+            Set i to 1
+            While i is below mlen
+                Append item i of mr to body ir
+                Increase i by 1
+            End while
+            Increase scnt by 1
+            Continue
+        End if
         If op is "append"
             Set er to result of parse expr with (tok col, tok kind, tok key, tok extra, ln, cur, limit, coll, 0)
             If item 1 of er is "ERR"
@@ -3363,6 +3581,51 @@ End definition
 
 Define build err with code as text and ln as text and cl as text and msg as text returning list of text
     Return list of text ("ERR", code, ln, cl, msg)
+End definition
+
+Define builtin sig with nm as text returning list of text
+    If nm is "json parse"
+        Return list of text ("3", "3")
+    Otherwise if nm is "json format"
+        Return list of text ("3", "*")
+    Otherwise if nm is "json get"
+        Return list of text ("3", "3", "3")
+    Otherwise if nm is "json valid"
+        Return list of text ("4", "3")
+    Otherwise if nm is "http get"
+        Return list of text ("3", "3")
+    Otherwise if nm is "http get status"
+        Return list of text ("1", "3")
+    Otherwise if nm is "http post"
+        Return list of text ("3", "3", "3")
+    Otherwise if nm is "http request"
+        Return list of text ("3", "3", "3", "3")
+    Otherwise if nm is "http listen"
+        Return list of text ("1", "3")
+    Otherwise if nm is "http server port"
+        Return list of text ("1", "1")
+    Otherwise if nm is "http accept"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "http request info"
+        Return list of text ("3", "1")
+    Otherwise if nm is "http respond"
+        Return list of text ("0", "1", "1", "3", "3")
+    Otherwise if nm is "http close"
+        Return list of text ("0", "1")
+    Otherwise if nm is "channel new"
+        Return list of text ("1")
+    Otherwise if nm is "channel send"
+        Return list of text ("0", "1", "3")
+    Otherwise if nm is "channel recv"
+        Return list of text ("3", "1", "1")
+    Otherwise if nm is "channel try recv"
+        Return list of text ("3", "1")
+    Otherwise if nm is "task spawn"
+        Return list of text ("1", "3", "3")
+    Otherwise if nm is "task join"
+        Return list of text ("3", "1", "1")
+    End if
+    Return list of text ()
 End definition
 
 Define max ver with va as text and vb as text returning text
@@ -3763,7 +4026,35 @@ Define check expr with ir as list of text and start as whole number and sig name
         Set acnt to result of parse int str with (item (start plus 4) of ir)
         Set si to result of find str with (sig names, nm)
         If si is 0
-            Return result of build err with ("2003", ln, cl, "Unknown definition")
+            Set bsig to result of builtin sig with (nm)
+            If length of bsig is 0
+                Return result of build err with ("2003", ln, cl, "Unknown definition")
+            End if
+            Set brty to item 1 of bsig
+            Set bpcnt to (length of bsig) minus 1
+            If brty is "0" or acnt is not bpcnt
+                Return result of build err with ("2003", ln, cl, "Function call signature mismatch")
+            End if
+            Set cur to start plus 5
+            Set ucoll to "0"
+            Set ai to 0
+            While ai is below acnt
+                Set arg ln to item (cur plus 1) of ir
+                Set arg cl to item (cur plus 2) of ir
+                Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+                If item 1 of er is "ERR"
+                    Return er
+                End if
+                Set cur to result of parse int str with (item 2 of er)
+                Set aty to item 3 of er
+                Set ucoll to result of max ver with (ucoll, item 4 of er)
+                Set wty to item (ai plus 2) of bsig
+                If wty is not "*" and not result of ty compat str with (aty, wty)
+                    Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                End if
+                Increase ai by 1
+            End while
+            Return list of text ("OK", "" followed by cur, brty, ucoll)
         End if
         Set rty to item si of sig res
         Set pcnt to item si of sig pcount
@@ -4322,30 +4613,57 @@ Define check block with ir as list of text and start as whole number and sig nam
             Set acnt to result of parse int str with (item (cur plus 4) of ir)
             Set si to result of find str with (sig names, pnm)
             If si is 0
-                Return result of build err with ("2003", ln, cl, "Unknown definition")
-            End if
-            If item si of sig res is not "0" or acnt is not item si of sig pcount
-                Return result of build err with ("2003", ln, cl, "Procedure call signature mismatch")
-            End if
-            Set pbase to item si of sig pstart
-            Increase cur by 5
-            Set ai to 0
-            While ai is below acnt
-                Set arg ln to item (cur plus 1) of ir
-                Set arg cl to item (cur plus 2) of ir
-                Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
-                If item 1 of er is "ERR"
-                    Return er
+                Set bsig to result of builtin sig with (pnm)
+                If length of bsig is 0
+                    Return result of build err with ("2003", ln, cl, "Unknown definition")
                 End if
-                Set cur to result of parse int str with (item 2 of er)
-                Set aty to item 3 of er
-                Set ucoll to result of max ver with (ucoll, item 4 of er)
-                Set wty to item (pbase plus ai) of sig ptys
-                If not result of ty compat str with (aty, wty)
-                    Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                Set brty to item 1 of bsig
+                Set bpcnt to (length of bsig) minus 1
+                If brty is not "0" or acnt is not bpcnt
+                    Return result of build err with ("2003", ln, cl, "Procedure call signature mismatch")
                 End if
-                Increase ai by 1
-            End while
+                Increase cur by 5
+                Set ai to 0
+                While ai is below acnt
+                    Set arg ln to item (cur plus 1) of ir
+                    Set arg cl to item (cur plus 2) of ir
+                    Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+                    If item 1 of er is "ERR"
+                        Return er
+                    End if
+                    Set cur to result of parse int str with (item 2 of er)
+                    Set aty to item 3 of er
+                    Set ucoll to result of max ver with (ucoll, item 4 of er)
+                    Set wty to item (ai plus 2) of bsig
+                    If wty is not "*" and not result of ty compat str with (aty, wty)
+                        Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                    End if
+                    Increase ai by 1
+                End while
+            Otherwise
+                If item si of sig res is not "0" or acnt is not item si of sig pcount
+                    Return result of build err with ("2003", ln, cl, "Procedure call signature mismatch")
+                End if
+                Set pbase to item si of sig pstart
+                Increase cur by 5
+                Set ai to 0
+                While ai is below acnt
+                    Set arg ln to item (cur plus 1) of ir
+                    Set arg cl to item (cur plus 2) of ir
+                    Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+                    If item 1 of er is "ERR"
+                        Return er
+                    End if
+                    Set cur to result of parse int str with (item 2 of er)
+                    Set aty to item 3 of er
+                    Set ucoll to result of max ver with (ucoll, item 4 of er)
+                    Set wty to item (pbase plus ai) of sig ptys
+                    If not result of ty compat str with (aty, wty)
+                        Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                    End if
+                    Increase ai by 1
+                End while
+            End if
         Otherwise if tag is "S_RETV"
             If res mode is not 2
                 Return result of build err with ("2004", ln, cl, "Return must match its enclosing definition")

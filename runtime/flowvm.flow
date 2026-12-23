@@ -935,6 +935,791 @@ Define vm fmt val with vid as whole number and v tag as list of whole number and
 End definition
 
 # ==============================================================================
+Define vm put int with items as list of whole number and idx as whole number and val as whole number returning list of whole number
+    Set out to list of whole number ()
+    Set i to 1
+    Set n to length of items
+    While i is at most n
+        If i is idx
+            Append val to out
+        Otherwise
+            Append item i of items to out
+        End if
+        Increase i by 1
+    End while
+    Return out
+End definition
+
+Define vm put str with items as list of text and idx as whole number and val as text returning list of text
+    Set out to list of text ()
+    Set i to 1
+    Set n to length of items
+    While i is at most n
+        If i is idx
+            Append val to out
+        Otherwise
+            Append item i of items to out
+        End if
+        Increase i by 1
+    End while
+    Return out
+End definition
+
+Define vm builtin info with nm as text returning list of whole number
+    # Returns [arity, rty] where rty=0 for void (Run), 1=Whole, 3=Text, 4=Boolean; empty if not builtin
+    If nm is "json parse"
+        Return list of whole number (1, 3)
+    Otherwise if nm is "json format"
+        Return list of whole number (1, 3)
+    Otherwise if nm is "json get"
+        Return list of whole number (2, 3)
+    Otherwise if nm is "json valid"
+        Return list of whole number (1, 4)
+    Otherwise if nm is "http get"
+        Return list of whole number (1, 3)
+    Otherwise if nm is "http get status"
+        Return list of whole number (1, 1)
+    Otherwise if nm is "http post"
+        Return list of whole number (2, 3)
+    Otherwise if nm is "http request"
+        Return list of whole number (3, 3)
+    Otherwise if nm is "http listen"
+        Return list of whole number (1, 1)
+    Otherwise if nm is "http server port"
+        Return list of whole number (1, 1)
+    Otherwise if nm is "http accept"
+        Return list of whole number (2, 1)
+    Otherwise if nm is "http request info"
+        Return list of whole number (1, 3)
+    Otherwise if nm is "http respond"
+        Return list of whole number (4, 0)
+    Otherwise if nm is "http close"
+        Return list of whole number (1, 0)
+    Otherwise if nm is "channel new"
+        Return list of whole number (0, 1)
+    Otherwise if nm is "channel send"
+        Return list of whole number (2, 0)
+    Otherwise if nm is "channel recv"
+        Return list of whole number (2, 3)
+    Otherwise if nm is "channel try recv"
+        Return list of whole number (1, 3)
+    Otherwise if nm is "task spawn"
+        Return list of whole number (2, 1)
+    Otherwise if nm is "task join"
+        Return list of whole number (2, 3)
+    End if
+    Return list of whole number ()
+End definition
+
+Define vm lower str with s as text returning text
+    Set out to ""
+    Set n to length of s
+    Set i to 1
+    While i is at most n
+        Set b to byte i of s
+        If b is at least 65 and b is at most 90
+            Set b to b plus 32
+        End if
+        Set out to out followed by result of vm chr with (b)
+        Increase i by 1
+    End while
+    Return out
+End definition
+
+Define vm str slice with s as text and lo as whole number and hi as whole number returning text
+    Set out to ""
+    Set i to lo
+    While i is at most hi
+        Set out to out followed by result of vm chr with (byte i of s)
+        Increase i by 1
+    End while
+    Return out
+End definition
+
+Define vm hex ch with d as whole number returning text
+    If d is 0
+        Return "0"
+    Otherwise if d is 1
+        Return "1"
+    Otherwise if d is 2
+        Return "2"
+    Otherwise if d is 3
+        Return "3"
+    Otherwise if d is 4
+        Return "4"
+    Otherwise if d is 5
+        Return "5"
+    Otherwise if d is 6
+        Return "6"
+    Otherwise if d is 7
+        Return "7"
+    Otherwise if d is 8
+        Return "8"
+    Otherwise if d is 9
+        Return "9"
+    Otherwise if d is 10
+        Return "a"
+    Otherwise if d is 11
+        Return "b"
+    Otherwise if d is 12
+        Return "c"
+    Otherwise if d is 13
+        Return "d"
+    Otherwise if d is 14
+        Return "e"
+    End if
+    Return "f"
+End definition
+
+Define vm jesc with s as text returning text
+    Set out to "\""
+    Set n to length of s
+    Set i to 1
+    While i is at most n
+        Set b to byte i of s
+        If b is 34
+            Set out to out followed by "\\\""
+        Otherwise if b is 92
+            Set out to out followed by "\\\\"
+        Otherwise if b is 10
+            Set out to out followed by "\\n"
+        Otherwise if b is 13
+            Set out to out followed by "\\r"
+        Otherwise if b is 9
+            Set out to out followed by "\\t"
+        Otherwise if b is 8
+            Set out to out followed by "\\b"
+        Otherwise if b is 12
+            Set out to out followed by "\\f"
+        Otherwise if b is below 32
+            Set hi to 0
+            Set rem to b
+            While rem is at least 16
+                Increase hi by 1
+                Decrease rem by 16
+            End while
+            Set out to out followed by "\\u00" followed by result of vm hex ch with (hi) followed by result of vm hex ch with (rem)
+        Otherwise
+            Set out to out followed by result of vm chr with (b)
+        End if
+        Increase i by 1
+    End while
+    Return out followed by "\""
+End definition
+
+Define vm junesc with s as text returning text
+    Set n to length of s
+    If n is below 2
+        Return s
+    End if
+    Set out to ""
+    Set i to 2
+    While i is below n
+        Set b to byte i of s
+        If b is 92 and i plus 1 is below n
+            Increase i by 1
+            Set eb to byte i of s
+            If eb is 34
+                Set out to out followed by "\""
+            Otherwise if eb is 92
+                Set out to out followed by "\\"
+            Otherwise if eb is 47
+                Set out to out followed by "/"
+            Otherwise if eb is 110
+                Set out to out followed by "\n"
+            Otherwise if eb is 114
+                Set out to out followed by "\r"
+            Otherwise if eb is 116
+                Set out to out followed by "\t"
+            Otherwise if eb is 98
+                Set out to out followed by result of vm chr with (8)
+            Otherwise if eb is 102
+                Set out to out followed by result of vm chr with (12)
+            Otherwise if eb is 117 and i plus 4 is below n
+                Set d1 to result of vm hex val with (byte (i plus 1) of s)
+                Set d2 to result of vm hex val with (byte (i plus 2) of s)
+                Set d3 to result of vm hex val with (byte (i plus 3) of s)
+                Set d4 to result of vm hex val with (byte (i plus 4) of s)
+                Set cp to d1 multiplied by 4096 plus d2 multiplied by 256 plus d3 multiplied by 16 plus d4
+                If cp is at least 0 and cp is at most 127
+                    Set out to out followed by result of vm chr with (cp)
+                End if
+                Increase i by 4
+            Otherwise
+                Set out to out followed by result of vm chr with (eb)
+            End if
+        Otherwise
+            Set out to out followed by result of vm chr with (b)
+        End if
+        Increase i by 1
+    End while
+    Return out
+End definition
+
+Define vm jfmt val with vid as whole number and v tag as list of whole number and v int as list of whole number and v dec as list of decimal and v str as list of text and lowner as list of whole number and lelem as list of whole number and mowner as list of whole number and mkey as list of whole number and mval as list of whole number and rowner as list of whole number and rfname as list of text and rfval as list of whole number and err msgs as list of text returning text
+    Set vt to item vid of v tag
+    If vt is 1
+        Return "" followed by item vid of v int
+    Otherwise if vt is 2
+        Return "" followed by item vid of v dec
+    Otherwise if vt is 3
+        Return result of vm jesc with (item vid of v str)
+    Otherwise if vt is 4
+        If item vid of v int is 1
+            Return "true"
+        End if
+        Return "false"
+    Otherwise if vt is 5
+        Return "null"
+    Otherwise if vt is 15
+        Return result of vm jesc with (item vid of v str)
+    Otherwise if vt is 11
+        Return "{\"code\":" followed by result of vm jesc with (item vid of v str) followed by ",\"message\":" followed by result of vm jesc with (item (item vid of v int) of err msgs) followed by "}"
+    Otherwise if vt is 14
+        Set rid to item vid of v int
+        Set fks to list of text ()
+        Set fvs to list of whole number ()
+        Set ri to 1
+        Set rlim to length of rowner
+        While ri is at most rlim
+            If item ri of rowner is rid
+                Append item ri of rfname to fks
+                Append item ri of rfval to fvs
+            End if
+            Increase ri by 1
+        End while
+        Set used to list of whole number ()
+        Set ui to 1
+        While ui is at most length of fks
+            Append 0 to used
+            Increase ui by 1
+        End while
+        Set out to "{"
+        Set first to true
+        Set pi to 1
+        While pi is at most length of fks
+            Set best to 0
+            Set j to 1
+            While j is at most length of fks
+                If item j of used is 0
+                    If best is 0 or result of vm str lt with (item j of fks, item best of fks)
+                        Set best to j
+                    End if
+                End if
+                Increase j by 1
+            End while
+            Set used to result of vm put int with (used, best, 1)
+            If not first
+                Set out to out followed by ","
+            End if
+            Set first to false
+            Set out to out followed by result of vm jesc with (item best of fks) followed by ":" followed by result of vm jfmt val with (item best of fvs, v tag, v int, v dec, v str, lowner, lelem, mowner, mkey, mval, rowner, rfname, rfval, err msgs)
+            Increase pi by 1
+        End while
+        Return out followed by "}"
+    Otherwise if (vt is at least 6 and vt is at most 10) or vt is 12
+        Set lid to item vid of v int
+        Set out to "["
+        Set first to true
+        Set li to 1
+        Set llim to length of lowner
+        While li is at most llim
+            If item li of lowner is lid
+                If not first
+                    Set out to out followed by ","
+                End if
+                Set first to false
+                Set out to out followed by result of vm jfmt val with (item li of lelem, v tag, v int, v dec, v str, lowner, lelem, mowner, mkey, mval, rowner, rfname, rfval, err msgs)
+            End if
+            Increase li by 1
+        End while
+        Return out followed by "]"
+    Otherwise if vt is 13
+        Set mid to item vid of v int
+        Set mks to list of text ()
+        Set mvs to list of whole number ()
+        Set mi to 1
+        Set mlim to length of mowner
+        While mi is at most mlim
+            If item mi of mowner is mid
+                Append result of vm fmt val with (item mi of mkey, v tag, v int, v dec, v str, lowner, lelem, mowner, mkey, mval, rowner, rfname, rfval, err msgs) to mks
+                Append item mi of mval to mvs
+            End if
+            Increase mi by 1
+        End while
+        Set used to list of whole number ()
+        Set ui to 1
+        While ui is at most length of mks
+            Append 0 to used
+            Increase ui by 1
+        End while
+        Set out to "{"
+        Set first to true
+        Set pi to 1
+        While pi is at most length of mks
+            Set best to 0
+            Set j to 1
+            While j is at most length of mks
+                If item j of used is 0
+                    If best is 0 or result of vm str lt with (item j of mks, item best of mks)
+                        Set best to j
+                    End if
+                End if
+                Increase j by 1
+            End while
+            Set used to result of vm put int with (used, best, 1)
+            If not first
+                Set out to out followed by ","
+            End if
+            Set first to false
+            Set out to out followed by result of vm jesc with (item best of mks) followed by ":" followed by result of vm jfmt val with (item best of mvs, v tag, v int, v dec, v str, lowner, lelem, mowner, mkey, mval, rowner, rfname, rfval, err msgs)
+            Increase pi by 1
+        End while
+        Return out followed by "}"
+    End if
+    Return "null"
+End definition
+
+Define vm json eat ws with s as text and pos as whole number returning whole number
+    Set n to length of s
+    Set i to pos
+    While i is at most n
+        Set b to byte i of s
+        If b is 32 or b is 9 or b is 10 or b is 13
+            Increase i by 1
+        Otherwise
+            Break
+        End if
+    End while
+    Return i
+End definition
+
+Define vm jparse str with s as text and pos as whole number returning list of text
+    Set n to length of s
+    If pos is greater than n or byte pos of s is not 34
+        Return list of text ("ERR", "Expected JSON string")
+    End if
+    Set i to pos plus 1
+    Set raw to ""
+    While i is at most n
+        Set b to byte i of s
+        If b is 34
+            Return list of text ("OK", "" followed by (i plus 1), result of vm jesc with (raw))
+        Otherwise if b is 92
+            Increase i by 1
+            If i is greater than n
+                Return list of text ("ERR", "Unterminated JSON string escape")
+            End if
+            Set eb to byte i of s
+            If eb is 34
+                Set raw to raw followed by "\""
+            Otherwise if eb is 92
+                Set raw to raw followed by "\\"
+            Otherwise if eb is 47
+                Set raw to raw followed by "/"
+            Otherwise if eb is 110
+                Set raw to raw followed by "\n"
+            Otherwise if eb is 114
+                Set raw to raw followed by "\r"
+            Otherwise if eb is 116
+                Set raw to raw followed by "\t"
+            Otherwise if eb is 98
+                Set raw to raw followed by result of vm chr with (8)
+            Otherwise if eb is 102
+                Set raw to raw followed by result of vm chr with (12)
+            Otherwise if eb is 117
+                If i plus 4 is greater than n
+                    Return list of text ("ERR", "Truncated JSON unicode escape")
+                End if
+                Set d1 to result of vm hex val with (byte (i plus 1) of s)
+                Set d2 to result of vm hex val with (byte (i plus 2) of s)
+                Set d3 to result of vm hex val with (byte (i plus 3) of s)
+                Set d4 to result of vm hex val with (byte (i plus 4) of s)
+                If d1 is below 0 or d2 is below 0 or d3 is below 0 or d4 is below 0
+                    Return list of text ("ERR", "Invalid JSON unicode escape")
+                End if
+                Set cp to d1 multiplied by 4096 plus d2 multiplied by 256 plus d3 multiplied by 16 plus d4
+                If cp is at least 0 and cp is at most 127
+                    Set raw to raw followed by result of vm chr with (cp)
+                Otherwise
+                    Set raw to raw followed by "?"
+                End if
+                Increase i by 4
+            Otherwise
+                Return list of text ("ERR", "Invalid JSON escape sequence")
+            End if
+        Otherwise if b is below 32
+            Return list of text ("ERR", "Unescaped control character in JSON string")
+        Otherwise
+            Set raw to raw followed by result of vm chr with (b)
+        End if
+        Increase i by 1
+    End while
+    Return list of text ("ERR", "Unterminated JSON string")
+End definition
+
+Define vm jparse val with s as text and pos as whole number and depth as whole number returning list of text
+    If depth is greater than 64
+        Return list of text ("ERR", "JSON nesting depth exceeded")
+    End if
+    Set n to length of s
+    Set i to result of vm json eat ws with (s, pos)
+    If i is greater than n
+        Return list of text ("ERR", "Unexpected end of JSON input")
+    End if
+    Set b to byte i of s
+    If b is 34
+        Return result of vm jparse str with (s, i)
+    End if
+    If b is 116
+        If i plus 3 is at most n and byte (i plus 1) of s is 114 and byte (i plus 2) of s is 117 and byte (i plus 3) of s is 101
+            Return list of text ("OK", "" followed by (i plus 4), "true")
+        End if
+        Return list of text ("ERR", "Invalid JSON literal")
+    End if
+    If b is 102
+        If i plus 4 is at most n and byte (i plus 1) of s is 97 and byte (i plus 2) of s is 108 and byte (i plus 3) of s is 115 and byte (i plus 4) of s is 101
+            Return list of text ("OK", "" followed by (i plus 5), "false")
+        End if
+        Return list of text ("ERR", "Invalid JSON literal")
+    End if
+    If b is 110
+        If i plus 3 is at most n and byte (i plus 1) of s is 117 and byte (i plus 2) of s is 108 and byte (i plus 3) of s is 108
+            Return list of text ("OK", "" followed by (i plus 4), "null")
+        End if
+        Return list of text ("ERR", "Invalid JSON literal")
+    End if
+    If b is 91
+        Set cur to result of vm json eat ws with (s, i plus 1)
+        If cur is at most n and byte cur of s is 93
+            Return list of text ("OK", "" followed by (cur plus 1), "[]")
+        End if
+        Set out to "["
+        Set first to true
+        While true
+            Set vr to result of vm jparse val with (s, cur, depth plus 1)
+            If item 1 of vr is "ERR"
+                Return vr
+            End if
+            If not first
+                Set out to out followed by ","
+            End if
+            Set first to false
+            Set out to out followed by item 3 of vr
+            Set cur to result of vm json eat ws with (s, result of vm parse int with (item 2 of vr))
+            If cur is greater than n
+                Return list of text ("ERR", "Unterminated JSON array")
+            End if
+            If byte cur of s is 93
+                Return list of text ("OK", "" followed by (cur plus 1), out followed by "]")
+            End if
+            If byte cur of s is not 44
+                Return list of text ("ERR", "Expected ',' or ']' in JSON array")
+            End if
+            Set cur to cur plus 1
+        End while
+    End if
+    If b is 123
+        Set cur to result of vm json eat ws with (s, i plus 1)
+        If cur is at most n and byte cur of s is 125
+            Return list of text ("OK", "" followed by (cur plus 1), "{}")
+        End if
+        Set oks to list of text ()
+        Set oek to list of text ()
+        Set ovs to list of text ()
+        While true
+            Set cur to result of vm json eat ws with (s, cur)
+            Set kr to result of vm jparse str with (s, cur)
+            If item 1 of kr is "ERR"
+                Return kr
+            End if
+            Set k canon to item 3 of kr
+            Set k plain to result of vm junesc with (k canon)
+            Set cur to result of vm json eat ws with (s, result of vm parse int with (item 2 of kr))
+            If cur is greater than n or byte cur of s is not 58
+                Return list of text ("ERR", "Expected ':' in JSON object")
+            End if
+            Set vr to result of vm jparse val with (s, cur plus 1, depth plus 1)
+            If item 1 of vr is "ERR"
+                Return vr
+            End if
+            Set kidx to result of vm find str with (oks, k plain)
+            If kidx is 0
+                Append k plain to oks
+                Append k canon to oek
+                Append item 3 of vr to ovs
+            Otherwise
+                Set ovs to result of vm put str with (ovs, kidx, item 3 of vr)
+            End if
+            Set cur to result of vm json eat ws with (s, result of vm parse int with (item 2 of vr))
+            If cur is greater than n
+                Return list of text ("ERR", "Unterminated JSON object")
+            End if
+            If byte cur of s is 125
+                Set used to list of whole number ()
+                Set ui to 1
+                While ui is at most length of oks
+                    Append 0 to used
+                    Increase ui by 1
+                End while
+                Set out to "{"
+                Set first to true
+                Set pi to 1
+                While pi is at most length of oks
+                    Set best to 0
+                    Set j to 1
+                    While j is at most length of oks
+                        If item j of used is 0
+                            If best is 0 or result of vm str lt with (item j of oks, item best of oks)
+                                Set best to j
+                            End if
+                        End if
+                        Increase j by 1
+                    End while
+                    Set used to result of vm put int with (used, best, 1)
+                    If not first
+                        Set out to out followed by ","
+                    End if
+                    Set first to false
+                    Set out to out followed by item best of oek followed by ":" followed by item best of ovs
+                    Increase pi by 1
+                End while
+                Return list of text ("OK", "" followed by (cur plus 1), out followed by "}")
+            End if
+            If byte cur of s is not 44
+                Return list of text ("ERR", "Expected ',' or '}' in JSON object")
+            End if
+            Set cur to cur plus 1
+        End while
+    End if
+    If b is 45 or (b is at least 48 and b is at most 57)
+        Set start to i
+        If byte i of s is 45
+            Increase i by 1
+            If i is greater than n
+                Return list of text ("ERR", "Invalid JSON number")
+            End if
+        End if
+        Set fb to byte i of s
+        If fb is 48
+            Increase i by 1
+        Otherwise if fb is at least 49 and fb is at most 57
+            Increase i by 1
+            While i is at most n and byte i of s is at least 48 and byte i of s is at most 57
+                Increase i by 1
+            End while
+        Otherwise
+            Return list of text ("ERR", "Invalid JSON number")
+        End if
+        If i is at most n and byte i of s is 46
+            Increase i by 1
+            If i is greater than n or byte i of s is below 48 or byte i of s is greater than 57
+                Return list of text ("ERR", "Invalid JSON fraction")
+            End if
+            While i is at most n and byte i of s is at least 48 and byte i of s is at most 57
+                Increase i by 1
+            End while
+        End if
+        If i is at most n and (byte i of s is 101 or byte i of s is 69)
+            Increase i by 1
+            If i is at most n and (byte i of s is 43 or byte i of s is 45)
+                Increase i by 1
+            End if
+            If i is greater than n or byte i of s is below 48 or byte i of s is greater than 57
+                Return list of text ("ERR", "Invalid JSON exponent")
+            End if
+            While i is at most n and byte i of s is at least 48 and byte i of s is at most 57
+                Increase i by 1
+            End while
+        End if
+        Return list of text ("OK", "" followed by i, result of vm str slice with (s, start, i minus 1))
+    End if
+    Return list of text ("ERR", "Unexpected token in JSON input")
+End definition
+
+Define vm jparse with s as text returning list of text
+    Set vr to result of vm jparse val with (s, 1, 0)
+    If item 1 of vr is "ERR"
+        Return vr
+    End if
+    Set cur to result of vm json eat ws with (s, result of vm parse int with (item 2 of vr))
+    If cur is at most length of s
+        Return list of text ("ERR", "Trailing characters after JSON value")
+    End if
+    Return list of text ("OK", item 3 of vr)
+End definition
+
+Define vm json lookup with raw as text and path as text returning list of text
+    Set pr to result of vm jparse with (raw)
+    If item 1 of pr is "ERR"
+        Return pr
+    End if
+    Set cur json to item 2 of pr
+    Set skinds to list of text ()
+    Set svals to list of text ()
+    Set plen to length of path
+    Set pi to 1
+    Set tok to ""
+    While pi is at most plen
+        Set b to byte pi of path
+        If b is 46
+            If length of tok is greater than 0
+                Append "K" to skinds
+                Append tok to svals
+                Set tok to ""
+            End if
+            Increase pi by 1
+        Otherwise if b is 91
+            If length of tok is greater than 0
+                Append "K" to skinds
+                Append tok to svals
+                Set tok to ""
+            End if
+            Increase pi by 1
+            Set num to ""
+            While pi is at most plen and byte pi of path is not 93
+                Set num to num followed by result of vm chr with (byte pi of path)
+                Increase pi by 1
+            End while
+            If pi is greater than plen or not result of vm valid int with (num)
+                Return list of text ("ERR", "Invalid JSON array index in path")
+            End if
+            Append "I" to skinds
+            Append num to svals
+            Increase pi by 1
+        Otherwise
+            Set tok to tok followed by result of vm chr with (b)
+            Increase pi by 1
+        End if
+    End while
+    If length of tok is greater than 0
+        Append "K" to skinds
+        Append tok to svals
+    End if
+    Set si to 1
+    While si is at most length of skinds
+        Set sk to item si of skinds
+        Set sv to item si of svals
+        If sk is "K"
+            If length of cur json is below 2 or byte 1 of cur json is not 123
+                Return list of text ("ERR", "JSON path not found")
+            End if
+            Set pos to 2
+            Set clen to length of cur json
+            Set found to false
+            If byte pos of cur json is not 125
+                While pos is at most clen
+                    Set kr to result of vm jparse str with (cur json, pos)
+                    If item 1 of kr is "ERR"
+                        Return kr
+                    End if
+                    Set kp to result of vm junesc with (item 3 of kr)
+                    Set pos to (result of vm parse int with (item 2 of kr)) plus 1
+                    Set vr to result of vm jparse val with (cur json, pos, 0)
+                    If item 1 of vr is "ERR"
+                        Return vr
+                    End if
+                    If kp is sv
+                        Set cur json to item 3 of vr
+                        Set found to true
+                        Break
+                    End if
+                    Set pos to result of vm parse int with (item 2 of vr)
+                    If pos is greater than clen or byte pos of cur json is 125
+                        Break
+                    End if
+                    Increase pos by 1
+                End while
+            End if
+            If not found
+                Return list of text ("ERR", "JSON path not found")
+            End if
+        Otherwise
+            If length of cur json is below 2 or byte 1 of cur json is not 91
+                Return list of text ("ERR", "JSON path not found")
+            End if
+            Set want idx to result of vm parse int with (sv)
+            Set pos to 2
+            Set clen to length of cur json
+            Set aidx to 0
+            Set found to false
+            If byte pos of cur json is not 93
+                While pos is at most clen
+                    Set vr to result of vm jparse val with (cur json, pos, 0)
+                    If item 1 of vr is "ERR"
+                        Return vr
+                    End if
+                    If aidx is want idx
+                        Set cur json to item 3 of vr
+                        Set found to true
+                        Break
+                    End if
+                    Increase aidx by 1
+                    Set pos to result of vm parse int with (item 2 of vr)
+                    If pos is greater than clen or byte pos of cur json is 93
+                        Break
+                    End if
+                    Increase pos by 1
+                End while
+            End if
+            If not found
+                Return list of text ("ERR", "JSON path not found")
+            End if
+        End if
+        Increase si by 1
+    End while
+    If length of cur json is at least 2 and byte 1 of cur json is 34
+        Return list of text ("OK", result of vm junesc with (cur json))
+    End if
+    Return list of text ("OK", cur json)
+End definition
+
+Define vm url split with url as text returning list of text
+    # Parses http://host:port/path?query -> [OK, host, port_str, path, query] or [ERR, msg]
+    Set n to length of url
+    If n is below 8
+        Return list of text ("ERR", "Invalid URL")
+    End if
+    Set pfx to result of vm lower str with (result of vm str slice with (url, 1, 7))
+    If pfx is not "http://"
+        Return list of text ("ERR", "Only http:// URLs are supported")
+    End if
+    Set i to 8
+    Set host to ""
+    While i is at most n and byte i of url is not 58 and byte i of url is not 47 and byte i of url is not 63
+        Set host to host followed by result of vm chr with (byte i of url)
+        Increase i by 1
+    End while
+    Set port str to "80"
+    If i is at most n and byte i of url is 58
+        Increase i by 1
+        Set port str to ""
+        While i is at most n and byte i of url is not 47 and byte i of url is not 63
+            Set port str to port str followed by result of vm chr with (byte i of url)
+            Increase i by 1
+        End while
+    End if
+    Set path to "/"
+    If i is at most n and byte i of url is 47
+        Set path to ""
+        While i is at most n and byte i of url is not 63
+            Set path to path followed by result of vm chr with (byte i of url)
+            Increase i by 1
+        End while
+    End if
+    Set query to ""
+    If i is at most n and byte i of url is 63
+        Increase i by 1
+        If i is at most n
+            Set query to result of vm str slice with (url, i, n)
+        End if
+    End if
+    If not result of vm valid int with (port str)
+        Return list of text ("ERR", "Invalid URL port")
+    End if
+    Return list of text ("OK", host, port str, path, query)
+End definition
+
 # Main FlowB Decoder, Structural Verifier, and VM Execution Engine
 # ==============================================================================
 
@@ -2796,21 +3581,38 @@ While ni is at most ntot
         Set acnt to item ni of n vb
         Set didx to result of vm find str with (def names, cname)
         If didx is 0
-            Say "FLOWVM_ERR:F4001:Undefined call target"
-            Halt
-        End if
-        If item didx of def pcnts is not acnt
-            Say "FLOWVM_ERR:F4001:Argument count mismatch"
-            Halt
-        End if
-        Set drty to item didx of def rtys
-        If nop is 8 and drty is 0
-            Say "FLOWVM_ERR:F4001:Procedure called as function"
-            Halt
-        End if
-        If nop is 38 and drty is not 0
-            Say "FLOWVM_ERR:F4001:Function run as procedure"
-            Halt
+            Set binfo to result of vm builtin info with (cname)
+            If length of binfo is 0
+                Say "FLOWVM_ERR:F4001:Undefined call target"
+                Halt
+            End if
+            If item 1 of binfo is not acnt
+                Say "FLOWVM_ERR:F4001:Argument count mismatch"
+                Halt
+            End if
+            Set brty to item 2 of binfo
+            If nop is 8 and brty is 0
+                Say "FLOWVM_ERR:F4001:Procedure called as function"
+                Halt
+            End if
+            If nop is 38 and brty is not 0
+                Say "FLOWVM_ERR:F4001:Function run as procedure"
+                Halt
+            End if
+        Otherwise
+            If item didx of def pcnts is not acnt
+                Say "FLOWVM_ERR:F4001:Argument count mismatch"
+                Halt
+            End if
+            Set drty to item didx of def rtys
+            If nop is 8 and drty is 0
+                Say "FLOWVM_ERR:F4001:Procedure called as function"
+                Halt
+            End if
+            If nop is 38 and drty is not 0
+                Say "FLOWVM_ERR:F4001:Function run as procedure"
+                Halt
+            End if
         End if
     End if
     Increase ni by 1
@@ -2854,6 +3656,33 @@ Set err msgs to list of text ()
 Set err active to false
 Set err code to ""
 Set err msg to ""
+
+# Channel, Task, and Loopback HTTP state (Phase 3 builtins)
+Set ch seq to 0
+Set ch owner to list of whole number ()
+Set ch msgs to list of text ()
+
+Set task seq to 0
+Set task defs to list of whole number ()
+Set task args to list of text ()
+Set task states to list of whole number ()
+Set task res to list of text ()
+
+Set srv seq to 0
+Set srv ports to list of whole number ()
+Set srv open to list of whole number ()
+
+Set req seq to 0
+Set req srv to list of whole number ()
+Set req method to list of text ()
+Set req path to list of text ()
+Set req query to list of text ()
+Set req ct to list of text ()
+Set req body to list of text ()
+Set req state to list of whole number ()
+Set req rstatus to list of whole number ()
+Set req rct to list of text ()
+Set req rbody to list of text ()
 
 # Frame-scoped variable bindings (append-only log, scan backwards for latest)
 Set env fid to list of whole number ()
@@ -3069,13 +3898,17 @@ While length of ex kind is greater than 0
             Append "" to ex vs
         Otherwise if sop is 38
             Set didx to result of vm find str with (def names, item ea of n str)
-            Append "CALL_ENTER" to ex kind
+            If didx is 0
+                Append "BUILTIN_ENTER" to ex kind
+            Otherwise
+                Append "CALL_ENTER" to ex kind
+            End if
             Append didx to ex va
             Append item ea of n vb to ex vb
             Append 0 to ex vc
             Append 0 to ex vd
             Append 0 to ex ve
-            Append "" to ex vs
+            Append item ea of n str to ex vs
             If item ea of n vb is greater than 0
                 Append "CALL_ARGS" to ex kind
                 Append didx to ex va
@@ -3982,6 +4815,585 @@ While length of ex kind is greater than 0
         Append 0 to ex vd
         Append 0 to ex ve
         Append "" to ex vs
+    Otherwise if ek is "TASK_EXIT"
+        Set tid to ea
+        If eb is 1 and length of vst is at least 1
+            Set rvid to item (length of vst) of vst
+            Set vst to result of vm pop int with (vst)
+            Set task res to result of vm put str with (task res, tid, result of vm fmt val with (rvid, v tag, v int, v dec, v str, lowner, lelem, mowner, mkey, mval, rowner, rfname, rfval, err msgs))
+        End if
+        Set task states to result of vm put int with (task states, tid, 2)
+    Otherwise if ek is "HTTP_CLIENT_FINISH"
+        Set rid to ea
+        Set hmode to eb
+        If item rid of req state is not 2
+            Set err active to true
+            Set err code to "NET_ERROR"
+            Set err msg to "HTTP server did not send a response"
+        Otherwise
+            If hmode is 0
+                Append 3 to v tag
+                Append 0 to v int
+                Append 0.0 to v dec
+                Append item rid of req rbody to v str
+                Append (length of v tag) to vst
+            Otherwise if hmode is 1
+                Append 1 to v tag
+                Append item rid of req rstatus to v int
+                Append 0.0 to v dec
+                Append "" to v str
+                Append (length of v tag) to vst
+            Otherwise
+                Set rjson to "{\"body\":" followed by result of vm jesc with (item rid of req rbody) followed by ",\"headers\":{\"content-type\":" followed by result of vm jesc with (item rid of req rct) followed by "},\"status\":" followed by item rid of req rstatus followed by "}"
+                Append 3 to v tag
+                Append 0 to v int
+                Append 0.0 to v dec
+                Append rjson to v str
+                Append (length of v tag) to vst
+            End if
+        End if
+    Otherwise if ek is "BUILTIN_ENTER"
+        If length of vst is below eb
+            Say "FLOWVM_ERR:F3001:VM stack underflow"
+            Halt
+        End if
+        Set arg vals to list of whole number ()
+        Set base idx to (length of vst) minus eb
+        Set ai to 1
+        While ai is at most eb
+            Append item (base idx plus ai) of vst to arg vals
+            Increase ai by 1
+        End while
+        Set ai to 1
+        While ai is at most eb
+            Set vst to result of vm pop int with (vst)
+            Increase ai by 1
+        End while
+        If es is "json parse"
+            Set jpr to result of vm jparse with (item (item 1 of arg vals) of v str)
+            If item 1 of jpr is "ERR"
+                Set err active to true
+                Set err code to "JSON_ERROR"
+                Set err msg to item 2 of jpr
+            Otherwise
+                Append 3 to v tag
+                Append 0 to v int
+                Append 0.0 to v dec
+                Append item 2 of jpr to v str
+                Append (length of v tag) to vst
+            End if
+        Otherwise if es is "json format"
+            Set jf to result of vm jfmt val with (item 1 of arg vals, v tag, v int, v dec, v str, lowner, lelem, mowner, mkey, mval, rowner, rfname, rfval, err msgs)
+            Append 3 to v tag
+            Append 0 to v int
+            Append 0.0 to v dec
+            Append jf to v str
+            Append (length of v tag) to vst
+        Otherwise if es is "json get"
+            Set jgr to result of vm json lookup with (item (item 1 of arg vals) of v str, item (item 2 of arg vals) of v str)
+            If item 1 of jgr is "ERR"
+                Set err active to true
+                Set err code to "JSON_ERROR"
+                Set err msg to item 2 of jgr
+            Otherwise
+                Append 3 to v tag
+                Append 0 to v int
+                Append 0.0 to v dec
+                Append item 2 of jgr to v str
+                Append (length of v tag) to vst
+            End if
+        Otherwise if es is "json valid"
+            Set jvr to result of vm jparse with (item (item 1 of arg vals) of v str)
+            Append 4 to v tag
+            If item 1 of jvr is "OK"
+                Append 1 to v int
+            Otherwise
+                Append 0 to v int
+            End if
+            Append 0.0 to v dec
+            Append "" to v str
+            Append (length of v tag) to vst
+        Otherwise if es is "channel new"
+            Increase ch seq by 1
+            Append 1 to v tag
+            Append ch seq to v int
+            Append 0.0 to v dec
+            Append "" to v str
+            Append (length of v tag) to vst
+        Otherwise if es is "channel send"
+            Set chid to item (item 1 of arg vals) of v int
+            If chid is below 1 or chid is greater than ch seq
+                Set err active to true
+                Set err code to "CONCURRENCY_ERROR"
+                Set err msg to "Unknown channel handle"
+            Otherwise
+                Append chid to ch owner
+                Append item (item 2 of arg vals) of v str to ch msgs
+            End if
+        Otherwise if es is "channel recv" or es is "channel try recv"
+            Set chid to item (item 1 of arg vals) of v int
+            If chid is below 1 or chid is greater than ch seq
+                Set err active to true
+                Set err code to "CONCURRENCY_ERROR"
+                Set err msg to "Unknown channel handle"
+            Otherwise
+                Set found ci to 0
+                Set ci to 1
+                While ci is at most length of ch owner
+                    If item ci of ch owner is chid
+                        Set found ci to ci
+                        Break
+                    End if
+                    Increase ci by 1
+                End while
+                If found ci is not 0
+                    Set cmsg to item found ci of ch msgs
+                    Set ch owner to result of vm put int with (ch owner, found ci, 0)
+                    Append 3 to v tag
+                    Append 0 to v int
+                    Append 0.0 to v dec
+                    Append cmsg to v str
+                    Append (length of v tag) to vst
+                Otherwise
+                    # Run one pending task if any, then retry
+                    Set pend tid to 0
+                    Set ti to 1
+                    While ti is at most task seq
+                        If item ti of task states is 0
+                            Set pend tid to ti
+                            Break
+                        End if
+                        Increase ti by 1
+                    End while
+                    If pend tid is not 0
+                        Set ai to 1
+                        While ai is at most eb
+                            Append item ai of arg vals to vst
+                            Increase ai by 1
+                        End while
+                        Append "BUILTIN_ENTER" to ex kind
+                        Append 0 to ex va
+                        Append eb to ex vb
+                        Append ec to ex vc
+                        Append 0 to ex vd
+                        Append 0 to ex ve
+                        Append es to ex vs
+                        Set task states to result of vm put int with (task states, pend tid, 1)
+                        Set tdidx to item pend tid of task defs
+                        Set targ to item pend tid of task args
+                        Set tdrty to item tdidx of def rtys
+                        Set has ret to 0
+                        If tdrty is not 0
+                            Set has ret to 1
+                        End if
+                        Append "TASK_EXIT" to ex kind
+                        Append pend tid to ex va
+                        Append has ret to ex vb
+                        Append 0 to ex vc
+                        Append 0 to ex vd
+                        Append 0 to ex ve
+                        Append "" to ex vs
+                        Increase cfseq by 1
+                        Set cfcur to cfseq
+                        Append cfcur to cf id stk
+                        Append tdrty to cf rty stk
+                        If item tdidx of def pcnts is at least 1
+                            Set pstart to item tdidx of def pstart
+                            Set pnm to item pstart of param names
+                            Set pty to item pstart of param tys
+                            If pty is 1
+                                Append 1 to v tag
+                                If result of vm valid int with (targ)
+                                    Append result of vm parse int with (targ) to v int
+                                Otherwise
+                                    Append 0 to v int
+                                End if
+                                Append 0.0 to v dec
+                                Append "" to v str
+                            Otherwise
+                                Append 3 to v tag
+                                Append 0 to v int
+                                Append 0.0 to v dec
+                                Append targ to v str
+                            End if
+                            Append cfcur to env fid
+                            Append pnm to env name
+                            Append (length of v tag) to env val
+                        End if
+                        Append "CALL_EXIT" to ex kind
+                        Append has ret to ex va
+                        Append 0 to ex vb
+                        Append 0 to ex vc
+                        Append 0 to ex vd
+                        Append 0 to ex ve
+                        Append "" to ex vs
+                        Append "BLK" to ex kind
+                        Append item tdidx of def bodies to ex va
+                        Append 1 to ex vb
+                        Append 0 to ex vc
+                        Append 0 to ex vd
+                        Append 0 to ex ve
+                        Append "" to ex vs
+                    Otherwise if es is "channel try recv"
+                        Append 3 to v tag
+                        Append 0 to v int
+                        Append 0.0 to v dec
+                        Append "" to v str
+                        Append (length of v tag) to vst
+                    Otherwise
+                        Set err active to true
+                        Set err code to "CONCURRENCY_ERROR"
+                        Set err msg to "Channel receive timed out"
+                    End if
+                End if
+            End if
+        Otherwise if es is "task spawn"
+            Set fnm to result of vm lower str with (item (item 1 of arg vals) of v str)
+            Set targ to item (item 2 of arg vals) of v str
+            Set tdidx to result of vm find str with (def names, fnm)
+            If tdidx is 0
+                Set err active to true
+                Set err code to "CONCURRENCY_ERROR"
+                Set err msg to "Unknown Flow task definition"
+            Otherwise
+                Increase task seq by 1
+                Append tdidx to task defs
+                Append targ to task args
+                Append 0 to task states
+                Append "" to task res
+                Append 1 to v tag
+                Append task seq to v int
+                Append 0.0 to v dec
+                Append "" to v str
+                Append (length of v tag) to vst
+            End if
+        Otherwise if es is "task join"
+            Set tid to item (item 1 of arg vals) of v int
+            If tid is below 1 or tid is greater than task seq
+                Set err active to true
+                Set err code to "CONCURRENCY_ERROR"
+                Set err msg to "Unknown task handle"
+            Otherwise if item tid of task states is 2
+                Append 3 to v tag
+                Append 0 to v int
+                Append 0.0 to v dec
+                Append item tid of task res to v str
+                Append (length of v tag) to vst
+            Otherwise if item tid of task states is 3
+                Set err active to true
+                Set err code to "CONCURRENCY_ERROR"
+                Set err msg to item tid of task res
+            Otherwise
+                Set ai to 1
+                While ai is at most eb
+                    Append item ai of arg vals to vst
+                    Increase ai by 1
+                End while
+                Append "BUILTIN_ENTER" to ex kind
+                Append 0 to ex va
+                Append eb to ex vb
+                Append ec to ex vc
+                Append 0 to ex vd
+                Append 0 to ex ve
+                Append es to ex vs
+                Set task states to result of vm put int with (task states, tid, 1)
+                Set tdidx to item tid of task defs
+                Set targ to item tid of task args
+                Set tdrty to item tdidx of def rtys
+                Set has ret to 0
+                If tdrty is not 0
+                    Set has ret to 1
+                End if
+                Append "TASK_EXIT" to ex kind
+                Append tid to ex va
+                Append has ret to ex vb
+                Append 0 to ex vc
+                Append 0 to ex vd
+                Append 0 to ex ve
+                Append "" to ex vs
+                Increase cfseq by 1
+                Set cfcur to cfseq
+                Append cfcur to cf id stk
+                Append tdrty to cf rty stk
+                If item tdidx of def pcnts is at least 1
+                    Set pstart to item tdidx of def pstart
+                    Set pnm to item pstart of param names
+                    Set pty to item pstart of param tys
+                    If pty is 1
+                        Append 1 to v tag
+                        If result of vm valid int with (targ)
+                            Append result of vm parse int with (targ) to v int
+                        Otherwise
+                            Append 0 to v int
+                        End if
+                        Append 0.0 to v dec
+                        Append "" to v str
+                    Otherwise
+                        Append 3 to v tag
+                        Append 0 to v int
+                        Append 0.0 to v dec
+                        Append targ to v str
+                    End if
+                    Append cfcur to env fid
+                    Append pnm to env name
+                    Append (length of v tag) to env val
+                End if
+                Append "CALL_EXIT" to ex kind
+                Append has ret to ex va
+                Append 0 to ex vb
+                Append 0 to ex vc
+                Append 0 to ex vd
+                Append 0 to ex ve
+                Append "" to ex vs
+                Append "BLK" to ex kind
+                Append item tdidx of def bodies to ex va
+                Append 1 to ex vb
+                Append 0 to ex vc
+                Append 0 to ex vd
+                Append 0 to ex ve
+                Append "" to ex vs
+            End if
+        Otherwise if es is "http listen"
+            Set addr to item (item 1 of arg vals) of v str
+            Set colon to 0
+            Set ai to length of addr
+            While ai is at least 1
+                If byte ai of addr is 58
+                    Set colon to ai
+                    Break
+                End if
+                Decrease ai by 1
+            End while
+            Set pnum to 0
+            If colon is greater than 0 and colon is below length of addr
+                Set pstr to result of vm str slice with (addr, colon plus 1, length of addr)
+                If result of vm valid int with (pstr)
+                    Set pnum to result of vm parse int with (pstr)
+                End if
+            End if
+            Increase srv seq by 1
+            If pnum is 0
+                Set pnum to 18080 plus srv seq
+            End if
+            Append pnum to srv ports
+            Append 1 to srv open
+            Append 1 to v tag
+            Append srv seq to v int
+            Append 0.0 to v dec
+            Append "" to v str
+            Append (length of v tag) to vst
+        Otherwise if es is "http server port"
+            Set sid to item (item 1 of arg vals) of v int
+            If sid is below 1 or sid is greater than srv seq or item sid of srv open is 0
+                Set err active to true
+                Set err code to "NET_ERROR"
+                Set err msg to "Unknown HTTP server handle"
+            Otherwise
+                Append 1 to v tag
+                Append item sid of srv ports to v int
+                Append 0.0 to v dec
+                Append "" to v str
+                Append (length of v tag) to vst
+            End if
+        Otherwise if es is "http accept"
+            Set sid to item (item 1 of arg vals) of v int
+            Set found rid to 0
+            Set ri to 1
+            While ri is at most req seq
+                If item ri of req srv is sid and item ri of req state is 0
+                    Set found rid to ri
+                    Break
+                End if
+                Increase ri by 1
+            End while
+            If found rid is 0
+                Set err active to true
+                Set err code to "NET_ERROR"
+                Set err msg to "HTTP accept timed out"
+            Otherwise
+                Set req state to result of vm put int with (req state, found rid, 1)
+                Append 1 to v tag
+                Append found rid to v int
+                Append 0.0 to v dec
+                Append "" to v str
+                Append (length of v tag) to vst
+            End if
+        Otherwise if es is "http request info"
+            Set rid to item (item 1 of arg vals) of v int
+            If rid is below 1 or rid is greater than req seq
+                Set err active to true
+                Set err code to "NET_ERROR"
+                Set err msg to "Unknown HTTP request handle"
+            Otherwise
+                Set hdrs json to "{}"
+                If length of item rid of req ct is greater than 0
+                    Set hdrs json to "{\"content-type\":" followed by result of vm jesc with (item rid of req ct) followed by "}"
+                End if
+                Set rqjson to "{\"body\":" followed by result of vm jesc with (item rid of req body) followed by ",\"headers\":" followed by hdrs json followed by ",\"method\":" followed by result of vm jesc with (item rid of req method) followed by ",\"path\":" followed by result of vm jesc with (item rid of req path) followed by ",\"query\":" followed by result of vm jesc with (item rid of req query) followed by "}"
+                Append 3 to v tag
+                Append 0 to v int
+                Append 0.0 to v dec
+                Append rqjson to v str
+                Append (length of v tag) to vst
+            End if
+        Otherwise if es is "http respond"
+            Set rid to item (item 1 of arg vals) of v int
+            If rid is below 1 or rid is greater than req seq
+                Set err active to true
+                Set err code to "NET_ERROR"
+                Set err msg to "Unknown HTTP request handle"
+            Otherwise
+                Set req rstatus to result of vm put int with (req rstatus, rid, item (item 2 of arg vals) of v int)
+                Set req rct to result of vm put str with (req rct, rid, item (item 3 of arg vals) of v str)
+                Set req rbody to result of vm put str with (req rbody, rid, item (item 4 of arg vals) of v str)
+                Set req state to result of vm put int with (req state, rid, 2)
+            End if
+        Otherwise if es is "http close"
+            Set sid to item (item 1 of arg vals) of v int
+            If sid is at least 1 and sid is at most srv seq
+                Set srv open to result of vm put int with (srv open, sid, 0)
+            End if
+        Otherwise if es is "http get" or es is "http get status" or es is "http post" or es is "http request"
+            Set hmethod to "GET"
+            Set hurl to ""
+            Set hbody to ""
+            Set hmode to 0
+            If es is "http get"
+                Set hurl to item (item 1 of arg vals) of v str
+                Set hmode to 0
+            Otherwise if es is "http get status"
+                Set hurl to item (item 1 of arg vals) of v str
+                Set hmode to 1
+            Otherwise if es is "http post"
+                Set hmethod to "POST"
+                Set hurl to item (item 1 of arg vals) of v str
+                Set hbody to item (item 2 of arg vals) of v str
+                Set hmode to 2
+            Otherwise
+                Set hmethod to item (item 1 of arg vals) of v str
+                Set hurl to item (item 2 of arg vals) of v str
+                Set hbody to item (item 3 of arg vals) of v str
+                Set hmode to 2
+            End if
+            Set upr to result of vm url split with (hurl)
+            If item 1 of upr is "ERR"
+                Set err active to true
+                Set err code to "NET_ERROR"
+                Set err msg to item 2 of upr
+            Otherwise
+                Set uport to result of vm parse int with (item 3 of upr)
+                Set target sid to 0
+                Set si to 1
+                While si is at most srv seq
+                    If item si of srv open is 1 and item si of srv ports is uport
+                        Set target sid to si
+                        Break
+                    End if
+                    Increase si by 1
+                End while
+                If target sid is 0
+                    Set err active to true
+                    Set err code to "NET_ERROR"
+                    Set err msg to "Connection refused (no listening local HTTP server on port)"
+                Otherwise
+                    Set hct to ""
+                    If length of hbody is greater than 0
+                        Set hb1 to byte 1 of hbody
+                        If hb1 is 123 or hb1 is 91
+                            Set hct to "application/json; charset=utf-8"
+                        Otherwise
+                            Set hct to "text/plain; charset=utf-8"
+                        End if
+                    End if
+                    Increase req seq by 1
+                    Set nrid to req seq
+                    Append target sid to req srv
+                    Append hmethod to req method
+                    Append item 4 of upr to req path
+                    Append item 5 of upr to req query
+                    Append hct to req ct
+                    Append hbody to req body
+                    Append 0 to req state
+                    Append 0 to req rstatus
+                    Append "" to req rct
+                    Append "" to req rbody
+                    Append "HTTP_CLIENT_FINISH" to ex kind
+                    Append nrid to ex va
+                    Append hmode to ex vb
+                    Append 0 to ex vc
+                    Append 0 to ex vd
+                    Append 0 to ex ve
+                    Append "" to ex vs
+                    Set pend tid to 0
+                    Set ti to 1
+                    While ti is at most task seq
+                        If item ti of task states is 0
+                            Set pend tid to ti
+                            Break
+                        End if
+                        Increase ti by 1
+                    End while
+                    If pend tid is not 0
+                        Set task states to result of vm put int with (task states, pend tid, 1)
+                        Set tdidx to item pend tid of task defs
+                        Set targ to item pend tid of task args
+                        Set tdrty to item tdidx of def rtys
+                        Set has ret to 0
+                        If tdrty is not 0
+                            Set has ret to 1
+                        End if
+                        Append "TASK_EXIT" to ex kind
+                        Append pend tid to ex va
+                        Append has ret to ex vb
+                        Append 0 to ex vc
+                        Append 0 to ex vd
+                        Append 0 to ex ve
+                        Append "" to ex vs
+                        Increase cfseq by 1
+                        Set cfcur to cfseq
+                        Append cfcur to cf id stk
+                        Append tdrty to cf rty stk
+                        If item tdidx of def pcnts is at least 1
+                            Set pstart to item tdidx of def pstart
+                            Set pnm to item pstart of param names
+                            Set pty to item pstart of param tys
+                            If pty is 1
+                                Append 1 to v tag
+                                If result of vm valid int with (targ)
+                                    Append result of vm parse int with (targ) to v int
+                                Otherwise
+                                    Append 0 to v int
+                                End if
+                                Append 0.0 to v dec
+                                Append "" to v str
+                            Otherwise
+                                Append 3 to v tag
+                                Append 0 to v int
+                                Append 0.0 to v dec
+                                Append targ to v str
+                            End if
+                            Append cfcur to env fid
+                            Append pnm to env name
+                            Append (length of v tag) to env val
+                        End if
+                        Append "CALL_EXIT" to ex kind
+                        Append has ret to ex va
+                        Append 0 to ex vb
+                        Append 0 to ex vc
+                        Append 0 to ex vd
+                        Append 0 to ex ve
+                        Append "" to ex vs
+                        Append "BLK" to ex kind
+                        Append item tdidx of def bodies to ex va
+                        Append 1 to ex vb
+                        Append 0 to ex vc
+                        Append 0 to ex vd
+                        Append 0 to ex ve
+                        Append "" to ex vs
+                    End if
+                End if
+            End if
+        End if
     Otherwise if ek is "CALL_EXIT"
         Set cf id stk to result of vm pop int with (cf id stk)
         Set cf rty stk to result of vm pop int with (cf rty stk)
@@ -4078,13 +5490,17 @@ While length of ex kind is greater than 0
             Append fvid to vst
         Otherwise if eop is 8
             Set didx to result of vm find str with (def names, item ea of n str)
-            Append "CALL_ENTER" to ex kind
+            If didx is 0
+                Append "BUILTIN_ENTER" to ex kind
+            Otherwise
+                Append "CALL_ENTER" to ex kind
+            End if
             Append didx to ex va
             Append item ea of n vb to ex vb
             Append 1 to ex vc
             Append 0 to ex vd
             Append 0 to ex ve
-            Append "" to ex vs
+            Append item ea of n str to ex vs
             If item ea of n vb is greater than 0
                 Append "CALL_ARGS" to ex kind
                 Append didx to ex va
@@ -4897,6 +6313,12 @@ While length of ex kind is greater than 0
             If uek is "CALL_EXIT"
                 Set cf id stk to result of vm pop int with (cf id stk)
                 Set cf rty stk to result of vm pop int with (cf rty stk)
+            Otherwise if uek is "TASK_EXIT"
+                Set task states to result of vm put int with (task states, uea, 3)
+                Set task res to result of vm put str with (task res, uea, err code followed by ": " followed by err msg)
+                Set caught to true
+                Set err active to false
+                Break
             Otherwise if uek is "TRY_CATCH"
                 While length of vst is greater than ueb
                     Set vst to result of vm pop int with (vst)

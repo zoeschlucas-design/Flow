@@ -9,6 +9,51 @@ Define build err with code as text and ln as text and cl as text and msg as text
     Return list of text ("ERR", code, ln, cl, msg)
 End definition
 
+Define builtin sig with nm as text returning list of text
+    If nm is "json parse"
+        Return list of text ("3", "3")
+    Otherwise if nm is "json format"
+        Return list of text ("3", "*")
+    Otherwise if nm is "json get"
+        Return list of text ("3", "3", "3")
+    Otherwise if nm is "json valid"
+        Return list of text ("4", "3")
+    Otherwise if nm is "http get"
+        Return list of text ("3", "3")
+    Otherwise if nm is "http get status"
+        Return list of text ("1", "3")
+    Otherwise if nm is "http post"
+        Return list of text ("3", "3", "3")
+    Otherwise if nm is "http request"
+        Return list of text ("3", "3", "3", "3")
+    Otherwise if nm is "http listen"
+        Return list of text ("1", "3")
+    Otherwise if nm is "http server port"
+        Return list of text ("1", "1")
+    Otherwise if nm is "http accept"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "http request info"
+        Return list of text ("3", "1")
+    Otherwise if nm is "http respond"
+        Return list of text ("0", "1", "1", "3", "3")
+    Otherwise if nm is "http close"
+        Return list of text ("0", "1")
+    Otherwise if nm is "channel new"
+        Return list of text ("1")
+    Otherwise if nm is "channel send"
+        Return list of text ("0", "1", "3")
+    Otherwise if nm is "channel recv"
+        Return list of text ("3", "1", "1")
+    Otherwise if nm is "channel try recv"
+        Return list of text ("3", "1")
+    Otherwise if nm is "task spawn"
+        Return list of text ("1", "3", "3")
+    Otherwise if nm is "task join"
+        Return list of text ("3", "1", "1")
+    End if
+    Return list of text ()
+End definition
+
 Define max ver with va as text and vb as text returning text
     If va is "2" or vb is "2"
         Return "2"
@@ -407,7 +452,35 @@ Define check expr with ir as list of text and start as whole number and sig name
         Set acnt to result of parse int str with (item (start plus 4) of ir)
         Set si to result of find str with (sig names, nm)
         If si is 0
-            Return result of build err with ("2003", ln, cl, "Unknown definition")
+            Set bsig to result of builtin sig with (nm)
+            If length of bsig is 0
+                Return result of build err with ("2003", ln, cl, "Unknown definition")
+            End if
+            Set brty to item 1 of bsig
+            Set bpcnt to (length of bsig) minus 1
+            If brty is "0" or acnt is not bpcnt
+                Return result of build err with ("2003", ln, cl, "Function call signature mismatch")
+            End if
+            Set cur to start plus 5
+            Set ucoll to "0"
+            Set ai to 0
+            While ai is below acnt
+                Set arg ln to item (cur plus 1) of ir
+                Set arg cl to item (cur plus 2) of ir
+                Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+                If item 1 of er is "ERR"
+                    Return er
+                End if
+                Set cur to result of parse int str with (item 2 of er)
+                Set aty to item 3 of er
+                Set ucoll to result of max ver with (ucoll, item 4 of er)
+                Set wty to item (ai plus 2) of bsig
+                If wty is not "*" and not result of ty compat str with (aty, wty)
+                    Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                End if
+                Increase ai by 1
+            End while
+            Return list of text ("OK", "" followed by cur, brty, ucoll)
         End if
         Set rty to item si of sig res
         Set pcnt to item si of sig pcount
@@ -966,30 +1039,57 @@ Define check block with ir as list of text and start as whole number and sig nam
             Set acnt to result of parse int str with (item (cur plus 4) of ir)
             Set si to result of find str with (sig names, pnm)
             If si is 0
-                Return result of build err with ("2003", ln, cl, "Unknown definition")
-            End if
-            If item si of sig res is not "0" or acnt is not item si of sig pcount
-                Return result of build err with ("2003", ln, cl, "Procedure call signature mismatch")
-            End if
-            Set pbase to item si of sig pstart
-            Increase cur by 5
-            Set ai to 0
-            While ai is below acnt
-                Set arg ln to item (cur plus 1) of ir
-                Set arg cl to item (cur plus 2) of ir
-                Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
-                If item 1 of er is "ERR"
-                    Return er
+                Set bsig to result of builtin sig with (pnm)
+                If length of bsig is 0
+                    Return result of build err with ("2003", ln, cl, "Unknown definition")
                 End if
-                Set cur to result of parse int str with (item 2 of er)
-                Set aty to item 3 of er
-                Set ucoll to result of max ver with (ucoll, item 4 of er)
-                Set wty to item (pbase plus ai) of sig ptys
-                If not result of ty compat str with (aty, wty)
-                    Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                Set brty to item 1 of bsig
+                Set bpcnt to (length of bsig) minus 1
+                If brty is not "0" or acnt is not bpcnt
+                    Return result of build err with ("2003", ln, cl, "Procedure call signature mismatch")
                 End if
-                Increase ai by 1
-            End while
+                Increase cur by 5
+                Set ai to 0
+                While ai is below acnt
+                    Set arg ln to item (cur plus 1) of ir
+                    Set arg cl to item (cur plus 2) of ir
+                    Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+                    If item 1 of er is "ERR"
+                        Return er
+                    End if
+                    Set cur to result of parse int str with (item 2 of er)
+                    Set aty to item 3 of er
+                    Set ucoll to result of max ver with (ucoll, item 4 of er)
+                    Set wty to item (ai plus 2) of bsig
+                    If wty is not "*" and not result of ty compat str with (aty, wty)
+                        Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                    End if
+                    Increase ai by 1
+                End while
+            Otherwise
+                If item si of sig res is not "0" or acnt is not item si of sig pcount
+                    Return result of build err with ("2003", ln, cl, "Procedure call signature mismatch")
+                End if
+                Set pbase to item si of sig pstart
+                Increase cur by 5
+                Set ai to 0
+                While ai is below acnt
+                    Set arg ln to item (cur plus 1) of ir
+                    Set arg cl to item (cur plus 2) of ir
+                    Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+                    If item 1 of er is "ERR"
+                        Return er
+                    End if
+                    Set cur to result of parse int str with (item 2 of er)
+                    Set aty to item 3 of er
+                    Set ucoll to result of max ver with (ucoll, item 4 of er)
+                    Set wty to item (pbase plus ai) of sig ptys
+                    If not result of ty compat str with (aty, wty)
+                        Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                    End if
+                    Increase ai by 1
+                End while
+            End if
         Otherwise if tag is "S_RETV"
             If res mode is not 2
                 Return result of build err with ("2004", ln, cl, "Return must match its enclosing definition")

@@ -1,0 +1,5 @@
+Encoded record: {"level":42,"name":"Lucas","role":"founder"}
+Canonical JSON: {"tags":["flow","json","v2"],"user":{"active":true,"name":"Lucas"}}
+User: Lucas
+Second tag: json
+Caught expected JSON error: JSON_ERROR

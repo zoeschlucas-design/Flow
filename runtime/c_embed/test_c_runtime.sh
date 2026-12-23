@@ -319,6 +319,26 @@ int main(int argc, char** argv) {
     assert(memcmp(hdr, "P6\n64 32\n255\n", 13u) == 0);
     fclose(pf);
 
+    /* Verify embedded source compiler handles Define, Repeat, Increase, If, result of */
+    {
+        const char* prog =
+            "Define double num with n as whole number returning whole number\n"
+            "    Return n multiplied by 2\n"
+            "End definition\n"
+            "Set total to 0\n"
+            "Repeat 4 times\n"
+            "    Increase total by 3\n"
+            "End repeat\n"
+            "If total is 12\n"
+            "    Say \"Total=\" followed by result of double num with (total)\n"
+            "End if\n";
+        char* out_src = NULL;
+        int32_t rc_src = flow_runtime_eval_source(rt, prog, &out_src);
+        assert(rc_src == FLOW_OK);
+        assert(out_src != NULL && strcmp(out_src, "Total=24\n") == 0);
+        flow_runtime_free_string(out_src);
+    }
+
     flow_runtime_destroy(rt);
     printf("ALL 10 C99 RUNTIME CHECKS PASSED (ZERO RUST / ZERO CARGO)\n");
     return 0;

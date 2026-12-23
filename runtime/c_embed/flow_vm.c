@@ -1270,68 +1270,258 @@ static void wr_pos(FlowBuf* b, uint32_t line) {
     wr_u32(b, 1u);
 }
 
-static const char* trim_left(const char* s) {
-    while (*s == ' ' || *s == '\t' || *s == '\r') s++;
-    return s;
+static size_t trim_span(const char* s, size_t len, const char** out_start) {
+    while (len > 0u && (*s == ' ' || *s == '\t' || *s == '\r')) { s++; len--; }
+    while (len > 0u && (s[len - 1u] == ' ' || s[len - 1u] == '\t' || s[len - 1u] == '\r')) len--;
+    *out_start = s;
+    return len;
+}
+
+static bool has_outer_parens(const char* s, size_t len) {
+    if (len < 2u || s[0] != '(' || s[len - 1u] != ')') return false;
+    bool in_q = false;
+    int depth = 0;
+    for (size_t i = 0u; i < len; ++i) {
+        if (s[i] == '"' && (i == 0u || s[i - 1u] != '\\')) in_q = !in_q;
+        if (in_q) continue;
+        if (s[i] == '(') depth++;
+        else if (s[i] == ')') {
+            depth--;
+            if (depth == 0 && i + 1u < len) return false;
+        }
+    }
+    return depth == 0;
+}
+
+/* Find rightmost (or leftmost) occurrence of tok outside quotes and parentheses */
+static bool find_top_tok(const char* s, size_t len, const char* tok, size_t tlen, bool rightmost, size_t* out_pos) {
+    bool in_q = false;
+    int depth = 0;
+    bool found = false;
+    size_t pos = 0u;
+    for (size_t i = 0u; i + tlen <= len; ++i) {
+        if (s[i] == '"' && (i == 0u || s[i - 1u] != '\\')) in_q = !in_q;
+        if (in_q) continue;
+        if (s[i] == '(') { depth++; continue; }
+        if (s[i] == ')') { if (depth > 0) depth--; continue; }
+        if (depth == 0 && memcmp(s + i, tok, tlen) == 0) {
+            pos = i;
+            found = true;
+            if (!rightmost) { *out_pos = pos; return true; }
+        }
+    }
+    if (found) *out_pos = pos;
+    return found;
+}
+
+static uint8_t parse_type_name(const char* raw, size_t len) {
+    const char* s = NULL;
+    len = trim_span(raw, len, &s);
+    char buf[32];
+    if (len >= sizeof(buf)) return FTY_WHOLE;
+    for (size_t i = 0u; i < len; ++i) buf[i] = (char)tolower((unsigned char)s[i]);
+    buf[len] = '\0';
+    if (strcmp(buf, "whole number") == 0) return FTY_WHOLE;
+    if (strcmp(buf, "decimal") == 0) return FTY_DECIMAL;
+    if (strcmp(buf, "text") == 0) return FTY_TEXT;
+    if (strcmp(buf, "boolean") == 0) return FTY_BOOLEAN;
+    if (strcmp(buf, "nothing") == 0) return FTY_NOTHING;
+    return FTY_WHOLE;
+}
+
+static void wr_lower_name(FlowBuf* b, const char* raw, size_t len) {
+    const char* s = NULL;
+    len = trim_span(raw, len, &s);
+    char* copy = flow_strdup_n(s, len);
+    if (!copy) return;
+    for (size_t i = 0u; i < len; ++i) copy[i] = (char)tolower((unsigned char)copy[i]);
+    wr_str(b, copy, len);
+    free(copy);
+}
+
+static bool emit_simple_expr(FlowBuf* b, uint32_t line, const char* raw, char* err, size_t err_cap);
+
+static bool emit_arg_list(FlowBuf* b, uint32_t line, const char* s, size_t len, uint32_t* out_cnt, char* err, size_t err_cap) {
+    const char* p = NULL;
+    len = trim_span(s, len, &p);
+    if (len == 0u) { *out_cnt = 0u; return true; }
+    FlowBuf tmp;
+    flow_buf_init(&tmp, FLOWB_MAX_IMAGE);
+    uint32_t cnt = 0u;
+    bool in_q = false;
+    int depth = 0;
+    size_t start = 0u;
+    for (size_t i = 0u; i <= len; ++i) {
+        if (i < len && p[i] == '"' && (i == 0u || p[i - 1u] != '\\')) in_q = !in_q;
+        if (!in_q && i < len) {
+            if (p[i] == '(') depth++;
+            else if (p[i] == ')' && depth > 0) depth--;
+        }
+        if (i == len || (!in_q && depth == 0 && p[i] == ',')) {
+            char* part = flow_strdup_n(p + start, i - start);
+            bool ok = part && emit_simple_expr(&tmp, line, part, err, err_cap);
+            free(part);
+            if (!ok) { flow_buf_free(&tmp); return false; }
+            cnt++;
+            start = i + 1u;
+        }
+    }
+    wr_u32(b, cnt);
+    if (tmp.len > 0u) flow_buf_append(b, tmp.data, tmp.len);
+    flow_buf_free(&tmp);
+    *out_cnt = cnt;
+    return true;
 }
 
 static bool emit_simple_expr(FlowBuf* b, uint32_t line, const char* raw, char* err, size_t err_cap) {
-    const char* s = trim_left(raw);
-    size_t len = strlen(s);
-    while (len > 0u && (s[len - 1u] == ' ' || s[len - 1u] == '\t' || s[len - 1u] == '\r')) len--;
+    const char* s = NULL;
+    size_t len = trim_span(raw, strlen(raw), &s);
+    while (has_outer_parens(s, len)) {
+        len = trim_span(s + 1u, len - 2u, &s);
+    }
     if (len == 0u) {
         snprintf(err, err_cap, "Line %u: empty expression", line);
         return false;
     }
 
-    /* Check " followed by " outside quotes */
-    bool in_q = false;
-    for (size_t i = 0u; i + 13u <= len; ++i) {
-        if (s[i] == '"') in_q = !in_q;
-        if (!in_q && memcmp(s + i, " followed by ", 13u) == 0) {
-            char* lhs = flow_strdup_n(s, i);
-            char* rhs = flow_strdup_n(s + i + 13u, len - (i + 13u));
+    size_t pos = 0u;
+    /* Logical or / and */
+    static const struct { const char* tok; size_t tlen; uint8_t op; bool right; } logic_ops[] = {
+        {" or ", 4u, EX_OR, true},
+        {" and ", 5u, EX_AND, true},
+    };
+    for (size_t oi = 0u; oi < sizeof(logic_ops) / sizeof(logic_ops[0]); ++oi) {
+        if (find_top_tok(s, len, logic_ops[oi].tok, logic_ops[oi].tlen, logic_ops[oi].right, &pos)) {
+            char* lhs = flow_strdup_n(s, pos);
+            char* rhs = flow_strdup_n(s + pos + logic_ops[oi].tlen, len - (pos + logic_ops[oi].tlen));
             wr_pos(b, line);
-            flow_buf_append_byte(b, EX_CONCAT);
-            bool ok = lhs && rhs &&
-                      emit_simple_expr(b, line, lhs, err, err_cap) &&
-                      emit_simple_expr(b, line, rhs, err, err_cap);
-            free(lhs);
-            free(rhs);
+            flow_buf_append_byte(b, logic_ops[oi].op);
+            bool ok = lhs && rhs && emit_simple_expr(b, line, lhs, err, err_cap) && emit_simple_expr(b, line, rhs, err, err_cap);
+            free(lhs); free(rhs);
             return ok;
         }
     }
 
-    /* Binary arithmetic: plus / minus / times / divided by */
-    static const struct { const char* tok; size_t tlen; uint8_t op; } binops[] = {
-        {" plus ", 6u, EX_PLUS},
-        {" minus ", 7u, EX_MINUS},
-        {" times ", 7u, EX_TIMES},
-        {" divided by ", 12u, EX_DIVIDE},
+    if (len > 4u && memcmp(s, "not ", 4u) == 0) {
+        char* sub = flow_strdup_n(s + 4u, len - 4u);
+        wr_pos(b, line);
+        flow_buf_append_byte(b, EX_NOT);
+        bool ok = sub && emit_simple_expr(b, line, sub, err, err_cap);
+        free(sub);
+        return ok;
+    }
+
+    /* Comparisons (longer phrases before shorter) */
+    static const struct { const char* tok; size_t tlen; uint8_t op; } cmp_ops[] = {
+        {" is greater than ", 17u, EX_GT},
+        {" is less than ", 14u, EX_LT},
+        {" is at least ", 13u, EX_GE},
+        {" is at most ", 12u, EX_LE},
+        {" is above ", 10u, EX_GT},
+        {" is below ", 10u, EX_LT},
+        {" is not ", 8u, EX_NE},
+        {" is ", 4u, EX_EQ},
     };
-    for (size_t oi = 0u; oi < sizeof(binops) / sizeof(binops[0]); ++oi) {
-        in_q = false;
-        for (size_t i = 0u; i + binops[oi].tlen <= len; ++i) {
-            if (s[i] == '"') in_q = !in_q;
-            if (!in_q && memcmp(s + i, binops[oi].tok, binops[oi].tlen) == 0) {
-                char* lhs = flow_strdup_n(s, i);
-                char* rhs = flow_strdup_n(s + i + binops[oi].tlen, len - (i + binops[oi].tlen));
-                wr_pos(b, line);
-                flow_buf_append_byte(b, binops[oi].op);
-                bool ok = lhs && rhs &&
-                          emit_simple_expr(b, line, lhs, err, err_cap) &&
-                          emit_simple_expr(b, line, rhs, err, err_cap);
-                free(lhs);
-                free(rhs);
-                return ok;
-            }
+    for (size_t oi = 0u; oi < sizeof(cmp_ops) / sizeof(cmp_ops[0]); ++oi) {
+        if (find_top_tok(s, len, cmp_ops[oi].tok, cmp_ops[oi].tlen, false, &pos)) {
+            char* lhs = flow_strdup_n(s, pos);
+            char* rhs = flow_strdup_n(s + pos + cmp_ops[oi].tlen, len - (pos + cmp_ops[oi].tlen));
+            wr_pos(b, line);
+            flow_buf_append_byte(b, cmp_ops[oi].op);
+            bool ok = lhs && rhs && emit_simple_expr(b, line, lhs, err, err_cap) && emit_simple_expr(b, line, rhs, err, err_cap);
+            free(lhs); free(rhs);
+            return ok;
         }
     }
 
+    /* String concatenation: followed by */
+    if (find_top_tok(s, len, " followed by ", 13u, true, &pos)) {
+        char* lhs = flow_strdup_n(s, pos);
+        char* rhs = flow_strdup_n(s + pos + 13u, len - (pos + 13u));
+        wr_pos(b, line);
+        flow_buf_append_byte(b, EX_CONCAT);
+        bool ok = lhs && rhs && emit_simple_expr(b, line, lhs, err, err_cap) && emit_simple_expr(b, line, rhs, err, err_cap);
+        free(lhs); free(rhs);
+        return ok;
+    }
+
+    /* Additive: plus / minus */
+    static const struct { const char* tok; size_t tlen; uint8_t op; } add_ops[] = {
+        {" plus ", 6u, EX_PLUS},
+        {" minus ", 7u, EX_MINUS},
+    };
+    for (size_t oi = 0u; oi < sizeof(add_ops) / sizeof(add_ops[0]); ++oi) {
+        if (find_top_tok(s, len, add_ops[oi].tok, add_ops[oi].tlen, true, &pos)) {
+            char* lhs = flow_strdup_n(s, pos);
+            char* rhs = flow_strdup_n(s + pos + add_ops[oi].tlen, len - (pos + add_ops[oi].tlen));
+            wr_pos(b, line);
+            flow_buf_append_byte(b, add_ops[oi].op);
+            bool ok = lhs && rhs && emit_simple_expr(b, line, lhs, err, err_cap) && emit_simple_expr(b, line, rhs, err, err_cap);
+            free(lhs); free(rhs);
+            return ok;
+        }
+    }
+
+    /* Multiplicative: multiplied by / times / divided by */
+    static const struct { const char* tok; size_t tlen; uint8_t op; } mul_ops[] = {
+        {" multiplied by ", 15u, EX_TIMES},
+        {" times ", 7u, EX_TIMES},
+        {" divided by ", 12u, EX_DIVIDE},
+    };
+    for (size_t oi = 0u; oi < sizeof(mul_ops) / sizeof(mul_ops[0]); ++oi) {
+        if (find_top_tok(s, len, mul_ops[oi].tok, mul_ops[oi].tlen, true, &pos)) {
+            char* lhs = flow_strdup_n(s, pos);
+            char* rhs = flow_strdup_n(s + pos + mul_ops[oi].tlen, len - (pos + mul_ops[oi].tlen));
+            wr_pos(b, line);
+            flow_buf_append_byte(b, mul_ops[oi].op);
+            bool ok = lhs && rhs && emit_simple_expr(b, line, lhs, err, err_cap) && emit_simple_expr(b, line, rhs, err, err_cap);
+            free(lhs); free(rhs);
+            return ok;
+        }
+    }
+
+    /* Function call: result of <name> [with (<args>)] */
+    if (len > 10u && memcmp(s, "result of ", 10u) == 0) {
+        const char* rest = s + 10u;
+        size_t rlen = len - 10u;
+        size_t wpos = 0u;
+        wr_pos(b, line);
+        flow_buf_append_byte(b, EX_CALL);
+        if (find_top_tok(rest, rlen, " with ", 6u, false, &wpos)) {
+            wr_lower_name(b, rest, wpos);
+            const char* astart = NULL;
+            size_t alen = trim_span(rest + wpos + 6u, rlen - (wpos + 6u), &astart);
+            if (alen >= 2u && astart[0] == '(' && astart[alen - 1u] == ')') {
+                astart++; alen -= 2u;
+            }
+            uint32_t acnt = 0u;
+            return emit_arg_list(b, line, astart, alen, &acnt, err, err_cap);
+        } else {
+            wr_lower_name(b, rest, rlen);
+            wr_u32(b, 0u);
+            return true;
+        }
+    }
+
+    /* String literal (with basic escapes) */
     if (len >= 2u && s[0] == '"' && s[len - 1u] == '"') {
+        FlowBuf unesc;
+        flow_buf_init(&unesc, FLOWB_MAX_TEXT);
+        for (size_t i = 1u; i + 1u < len; ++i) {
+            if (s[i] == '\\' && i + 2u < len) {
+                i++;
+                if (s[i] == 'n') flow_buf_append_byte(&unesc, '\n');
+                else if (s[i] == 'r') flow_buf_append_byte(&unesc, '\r');
+                else if (s[i] == 't') flow_buf_append_byte(&unesc, '\t');
+                else flow_buf_append_byte(&unesc, (uint8_t)s[i]);
+            } else {
+                flow_buf_append_byte(&unesc, (uint8_t)s[i]);
+            }
+        }
         wr_pos(b, line);
         flow_buf_append_byte(b, EX_TEXT);
-        wr_str(b, s + 1u, len - 2u);
+        wr_str(b, unesc.data ? (const char*)unesc.data : "", unesc.len);
+        flow_buf_free(&unesc);
         return true;
     }
     if (len == 4u && memcmp(s, "true", 4u) == 0) {
@@ -1344,7 +1534,7 @@ static bool emit_simple_expr(FlowBuf* b, uint32_t line, const char* raw, char* e
         wr_pos(b, line); flow_buf_append_byte(b, EX_NOTHING); return true;
     }
 
-    /* Integer literal */
+    /* Integer or decimal literal */
     char* copy = flow_strdup_n(s, len);
     if (!copy) return false;
     char* endp = NULL;
@@ -1355,6 +1545,18 @@ static bool emit_simple_expr(FlowBuf* b, uint32_t line, const char* raw, char* e
         wr_i64(b, (int64_t)iv);
         free(copy);
         return true;
+    }
+    if (strchr(copy, '.') != NULL) {
+        double dv = strtod(copy, &endp);
+        if (endp && *endp == '\0') {
+            double sc = dv * (double)FLOW_DEC_SCALE;
+            int64_t scaled = (int64_t)(sc >= 0.0 ? sc + 0.5 : sc - 0.5);
+            wr_pos(b, line);
+            flow_buf_append_byte(b, EX_DECIMAL);
+            wr_i64(b, scaled);
+            free(copy);
+            return true;
+        }
     }
 
     /* Variable read (normalized lowercase) */
@@ -1368,87 +1570,357 @@ static bool emit_simple_expr(FlowBuf* b, uint32_t line, const char* raw, char* e
     return true;
 }
 
+typedef struct {
+    char* text;
+    uint32_t line_no;
+} SrcLine;
+
+typedef struct {
+    SrcLine* items;
+    size_t count;
+    size_t cap;
+} SrcLines;
+
+static void src_lines_free(SrcLines* sl) {
+    for (size_t i = 0u; i < sl->count; ++i) free(sl->items[i].text);
+    free(sl->items);
+    sl->items = NULL;
+    sl->count = sl->cap = 0u;
+}
+
+static bool src_lines_push(SrcLines* sl, const char* s, size_t len, uint32_t line_no) {
+    if (sl->count == sl->cap) {
+        size_t ncap = sl->cap ? sl->cap * 2u : 32u;
+        SrcLine* ni = (SrcLine*)realloc(sl->items, ncap * sizeof(SrcLine));
+        if (!ni) return false;
+        sl->items = ni;
+        sl->cap = ncap;
+    }
+    char* cp = flow_strdup_n(s, len);
+    if (!cp) return false;
+    sl->items[sl->count].text = cp;
+    sl->items[sl->count].line_no = line_no;
+    sl->count++;
+    return true;
+}
+
+static bool compile_block_lines(
+    const SrcLines* sl,
+    size_t* idx,
+    const char* stop1,
+    const char* stop2,
+    const char* stop3,
+    FlowBuf* out,
+    char* err,
+    size_t err_cap
+) {
+    FlowBuf stmts;
+    flow_buf_init(&stmts, FLOWB_MAX_IMAGE);
+    uint32_t scnt = 0u;
+
+    while (*idx < sl->count) {
+        const char* t = sl->items[*idx].text;
+        uint32_t ln = sl->items[*idx].line_no;
+        if ((stop1 && strcmp(t, stop1) == 0) ||
+            (stop2 && strncmp(t, stop2, strlen(stop2)) == 0) ||
+            (stop3 && strcmp(t, stop3) == 0)) {
+            break;
+        }
+        (*idx)++;
+
+        if (strncmp(t, "Say ", 4u) == 0) {
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_SAY);
+            if (!emit_simple_expr(&stmts, ln, t + 4u, err, err_cap)) goto fail;
+            scnt++;
+        } else if (strncmp(t, "Set ", 4u) == 0) {
+            const char* to_pos = strstr(t + 4u, " to ");
+            if (!to_pos) { snprintf(err, err_cap, "Line %u: expected 'to' in Set", ln); goto fail; }
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_STORE);
+            wr_lower_name(&stmts, t + 4u, (size_t)(to_pos - (t + 4u)));
+            flow_buf_append_byte(&stmts, FTY_NONE);
+            if (!emit_simple_expr(&stmts, ln, to_pos + 4u, err, err_cap)) goto fail;
+            scnt++;
+        } else if (strncmp(t, "Increase ", 9u) == 0 || strncmp(t, "Decrease ", 9u) == 0 ||
+                   strncmp(t, "Multiply ", 9u) == 0 || strncmp(t, "Divide ", 7u) == 0) {
+            size_t pfx = (t[0] == 'D' && t[1] == 'i') ? 7u : 9u;
+            uint8_t aop = (t[0] == 'I') ? EX_PLUS : (t[0] == 'M') ? EX_TIMES : (t[1] == 'e') ? EX_MINUS : EX_DIVIDE;
+            const char* by_pos = strstr(t + pfx, " by ");
+            if (!by_pos) { snprintf(err, err_cap, "Line %u: expected 'by' in arithmetic statement", ln); goto fail; }
+            size_t nlen = (size_t)(by_pos - (t + pfx));
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_STORE);
+            wr_lower_name(&stmts, t + pfx, nlen);
+            flow_buf_append_byte(&stmts, FTY_NONE);
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, aop);
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, EX_READ);
+            wr_lower_name(&stmts, t + pfx, nlen);
+            if (!emit_simple_expr(&stmts, ln, by_pos + 4u, err, err_cap)) goto fail;
+            scnt++;
+        } else if (strncmp(t, "Repeat ", 7u) == 0) {
+            size_t tlen = strlen(t);
+            if (tlen <= 13u || strcmp(t + tlen - 6u, " times") != 0) {
+                snprintf(err, err_cap, "Line %u: expected 'times' in Repeat", ln);
+                goto fail;
+            }
+            char* cexpr = flow_strdup_n(t + 7u, tlen - 13u);
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_REPEAT);
+            bool ok = cexpr && emit_simple_expr(&stmts, ln, cexpr, err, err_cap);
+            free(cexpr);
+            if (!ok) goto fail;
+            if (!compile_block_lines(sl, idx, "End repeat", NULL, NULL, &stmts, err, err_cap)) goto fail;
+            if (*idx >= sl->count || strcmp(sl->items[*idx].text, "End repeat") != 0) {
+                snprintf(err, err_cap, "Line %u: missing 'End repeat'", ln);
+                goto fail;
+            }
+            (*idx)++;
+            scnt++;
+        } else if (strncmp(t, "While ", 6u) == 0) {
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_WHILE);
+            if (!emit_simple_expr(&stmts, ln, t + 6u, err, err_cap)) goto fail;
+            if (!compile_block_lines(sl, idx, "End while", NULL, NULL, &stmts, err, err_cap)) goto fail;
+            if (*idx >= sl->count || strcmp(sl->items[*idx].text, "End while") != 0) {
+                snprintf(err, err_cap, "Line %u: missing 'End while'", ln);
+                goto fail;
+            }
+            (*idx)++;
+            scnt++;
+        } else if (strncmp(t, "If ", 3u) == 0) {
+            FlowBuf arms;
+            flow_buf_init(&arms, FLOWB_MAX_IMAGE);
+            uint32_t arm_cnt = 0u;
+            /* First arm */
+            flow_buf_append_byte(&arms, 1u);
+            if (!emit_simple_expr(&arms, ln, t + 3u, err, err_cap) ||
+                !compile_block_lines(sl, idx, "End if", "Otherwise if ", "Otherwise", &arms, err, err_cap)) {
+                flow_buf_free(&arms);
+                goto fail;
+            }
+            arm_cnt++;
+            while (*idx < sl->count && strncmp(sl->items[*idx].text, "Otherwise if ", 13u) == 0) {
+                uint32_t aln = sl->items[*idx].line_no;
+                const char* cond = sl->items[*idx].text + 13u;
+                (*idx)++;
+                flow_buf_append_byte(&arms, 1u);
+                if (!emit_simple_expr(&arms, aln, cond, err, err_cap) ||
+                    !compile_block_lines(sl, idx, "End if", "Otherwise if ", "Otherwise", &arms, err, err_cap)) {
+                    flow_buf_free(&arms);
+                    goto fail;
+                }
+                arm_cnt++;
+            }
+            if (*idx < sl->count && strcmp(sl->items[*idx].text, "Otherwise") == 0) {
+                (*idx)++;
+                flow_buf_append_byte(&arms, 0u);
+                if (!compile_block_lines(sl, idx, "End if", NULL, NULL, &arms, err, err_cap)) {
+                    flow_buf_free(&arms);
+                    goto fail;
+                }
+                arm_cnt++;
+            }
+            if (*idx >= sl->count || strcmp(sl->items[*idx].text, "End if") != 0) {
+                flow_buf_free(&arms);
+                snprintf(err, err_cap, "Line %u: missing 'End if'", ln);
+                goto fail;
+            }
+            (*idx)++;
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_IF);
+            wr_u32(&stmts, arm_cnt);
+            if (arms.len > 0u) flow_buf_append(&stmts, arms.data, arms.len);
+            flow_buf_free(&arms);
+            scnt++;
+        } else if (strncmp(t, "Run ", 4u) == 0) {
+            const char* rest = t + 4u;
+            size_t rlen = strlen(rest);
+            size_t wpos = 0u;
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_RUN);
+            if (find_top_tok(rest, rlen, " with ", 6u, false, &wpos)) {
+                wr_lower_name(&stmts, rest, wpos);
+                uint32_t acnt = 0u;
+                if (!emit_arg_list(&stmts, ln, rest + wpos + 6u, rlen - (wpos + 6u), &acnt, err, err_cap)) goto fail;
+            } else {
+                wr_lower_name(&stmts, rest, rlen);
+                wr_u32(&stmts, 0u);
+            }
+            scnt++;
+        } else if (strncmp(t, "Return ", 7u) == 0) {
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_RETURN_VALUE);
+            if (!emit_simple_expr(&stmts, ln, t + 7u, err, err_cap)) goto fail;
+            scnt++;
+        } else if (strcmp(t, "Return") == 0) {
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_RETURN);
+            scnt++;
+        } else if (strcmp(t, "Break") == 0) {
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_BREAK);
+            scnt++;
+        } else if (strcmp(t, "Continue") == 0) {
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_CONTINUE);
+            scnt++;
+        } else if (strcmp(t, "Halt") == 0) {
+            wr_pos(&stmts, ln);
+            flow_buf_append_byte(&stmts, ST_HALT);
+            scnt++;
+        } else {
+            snprintf(err, err_cap, "Line %u: unsupported statement in embedded compiler", ln);
+            goto fail;
+        }
+    }
+
+    wr_u32(out, scnt);
+    if (stmts.len > 0u) flow_buf_append(out, stmts.data, stmts.len);
+    flow_buf_free(&stmts);
+    return true;
+
+fail:
+    flow_buf_free(&stmts);
+    return false;
+}
+
 int32_t flow_vm_compile_source(
     FlowRuntime* rt,
     const char* source,
     uint8_t** out_bytes,
     size_t* out_len
 ) {
-    FlowBuf stmts;
-    flow_buf_init(&stmts, FLOWB_MAX_IMAGE);
-    uint32_t stmt_count = 0u;
+    SrcLines all_lines = {NULL, 0u, 0u};
+    SrcLines main_lines = {NULL, 0u, 0u};
     uint32_t line_no = 0u;
-    char cerr[256] = {0};
-
     const char* p = source;
     while (*p) {
         const char* nl = strchr(p, '\n');
         size_t llen = nl ? (size_t)(nl - p) : strlen(p);
         line_no++;
-        char* line = flow_strdup_n(p, llen);
-        if (!line) { flow_buf_free(&stmts); flow_set_error(rt, "Out of memory"); return FLOW_ERR_INTERNAL; }
+        const char* s = NULL;
+        size_t slen = trim_span(p, llen, &s);
         p = nl ? (nl + 1u) : (p + llen);
-
-        const char* t = trim_left(line);
-        if (*t == '\0' || *t == '#') {
-            free(line);
-            continue;
+        if (slen == 0u || s[0] == '#') continue;
+        if (!src_lines_push(&all_lines, s, slen, line_no)) {
+            src_lines_free(&all_lines);
+            flow_set_error(rt, "Out of memory");
+            return FLOW_ERR_INTERNAL;
         }
-        if (strncmp(t, "Say ", 4u) == 0) {
-            wr_pos(&stmts, line_no);
-            flow_buf_append_byte(&stmts, ST_SAY);
-            if (!emit_simple_expr(&stmts, line_no, t + 4u, cerr, sizeof(cerr))) {
-                free(line);
-                flow_buf_free(&stmts);
-                flow_set_error(rt, "F2001: %s", cerr);
-                return FLOW_ERR_COMPILE;
-            }
-            stmt_count++;
-        } else if (strncmp(t, "Set ", 4u) == 0) {
-            const char* to_pos = strstr(t + 4u, " to ");
-            if (!to_pos) {
-                free(line);
-                flow_buf_free(&stmts);
-                flow_set_error(rt, "F2001: Line %u: expected 'to' in Set statement", line_no);
-                return FLOW_ERR_COMPILE;
-            }
-            size_t nlen = (size_t)(to_pos - (t + 4u));
-            char* vname = flow_strdup_n(t + 4u, nlen);
-            if (!vname) { free(line); flow_buf_free(&stmts); return FLOW_ERR_INTERNAL; }
-            for (size_t i = 0u; i < nlen; ++i) vname[i] = (char)tolower((unsigned char)vname[i]);
-            wr_pos(&stmts, line_no);
-            flow_buf_append_byte(&stmts, ST_STORE);
-            wr_str(&stmts, vname, nlen);
-            flow_buf_append_byte(&stmts, FTY_NONE);
-            free(vname);
-            if (!emit_simple_expr(&stmts, line_no, to_pos + 4u, cerr, sizeof(cerr))) {
-                free(line);
-                flow_buf_free(&stmts);
-                flow_set_error(rt, "F2001: %s", cerr);
-                return FLOW_ERR_COMPILE;
-            }
-            stmt_count++;
-        } else if (strcmp(t, "Halt") == 0) {
-            wr_pos(&stmts, line_no);
-            flow_buf_append_byte(&stmts, ST_HALT);
-            stmt_count++;
-        } else {
-            free(line);
-            flow_buf_free(&stmts);
-            flow_set_error(rt, "F2001: Line %u: unsupported statement in embedded compiler", line_no);
-            return FLOW_ERR_COMPILE;
-        }
-        free(line);
     }
+
+    FlowBuf defs_buf;
+    flow_buf_init(&defs_buf, FLOWB_MAX_IMAGE);
+    uint32_t def_count = 0u;
+    char cerr[256] = {0};
+
+    size_t i = 0u;
+    while (i < all_lines.count) {
+        const char* t = all_lines.items[i].text;
+        uint32_t ln = all_lines.items[i].line_no;
+        if (strncmp(t, "Define ", 7u) == 0) {
+            i++;
+            const char* rest = t + 7u;
+            size_t rlen = strlen(rest);
+            uint8_t rty = FTY_NONE;
+            const char* ret_pos = strstr(rest, " returning ");
+            if (ret_pos) {
+                rty = parse_type_name(ret_pos + 11u, (size_t)((rest + rlen) - (ret_pos + 11u)));
+                rlen = (size_t)(ret_pos - rest);
+            }
+            const char* with_pos = NULL;
+            for (size_t k = 0u; k + 6u <= rlen; ++k) {
+                if (memcmp(rest + k, " with ", 6u) == 0) { with_pos = rest + k; break; }
+            }
+            size_t name_len = with_pos ? (size_t)(with_pos - rest) : rlen;
+            wr_pos(&defs_buf, ln);
+            wr_lower_name(&defs_buf, rest, name_len);
+            flow_buf_append_byte(&defs_buf, rty);
+
+            FlowBuf pbuf;
+            flow_buf_init(&pbuf, 4096u);
+            uint32_t pcnt = 0u;
+            if (with_pos) {
+                const char* ps = with_pos + 6u;
+                size_t plen = (size_t)((rest + rlen) - ps);
+                while (plen > 0u) {
+                    const char* and_p = NULL;
+                    for (size_t k = 0u; k + 5u <= plen; ++k) {
+                        if (memcmp(ps + k, " and ", 5u) == 0) { and_p = ps + k; break; }
+                    }
+                    size_t seg_len = and_p ? (size_t)(and_p - ps) : plen;
+                    const char* as_p = NULL;
+                    for (size_t k = 0u; k + 4u <= seg_len; ++k) {
+                        if (memcmp(ps + k, " as ", 4u) == 0) { as_p = ps + k; break; }
+                    }
+                    if (!as_p) {
+                        flow_buf_free(&pbuf);
+                        flow_buf_free(&defs_buf);
+                        src_lines_free(&all_lines);
+                        src_lines_free(&main_lines);
+                        flow_set_error(rt, "F2001: Line %u: expected 'as' in parameter", ln);
+                        return FLOW_ERR_COMPILE;
+                    }
+                    wr_lower_name(&pbuf, ps, (size_t)(as_p - ps));
+                    flow_buf_append_byte(&pbuf, parse_type_name(as_p + 4u, (size_t)((ps + seg_len) - (as_p + 4u))));
+                    pcnt++;
+                    if (!and_p) break;
+                    ps = and_p + 5u;
+                    plen = (size_t)((rest + rlen) - ps);
+                }
+            }
+            wr_u32(&defs_buf, pcnt);
+            if (pbuf.len > 0u) flow_buf_append(&defs_buf, pbuf.data, pbuf.len);
+            flow_buf_free(&pbuf);
+
+            if (!compile_block_lines(&all_lines, &i, "End definition", NULL, NULL, &defs_buf, cerr, sizeof(cerr)) ||
+                i >= all_lines.count || strcmp(all_lines.items[i].text, "End definition") != 0) {
+                flow_buf_free(&defs_buf);
+                src_lines_free(&all_lines);
+                src_lines_free(&main_lines);
+                flow_set_error(rt, "F2001: %s", cerr[0] ? cerr : "missing 'End definition'");
+                return FLOW_ERR_COMPILE;
+            }
+            i++;
+            def_count++;
+        } else {
+            if (!src_lines_push(&main_lines, t, strlen(t), ln)) {
+                flow_buf_free(&defs_buf);
+                src_lines_free(&all_lines);
+                src_lines_free(&main_lines);
+                flow_set_error(rt, "Out of memory");
+                return FLOW_ERR_INTERNAL;
+            }
+            i++;
+        }
+    }
+
+    FlowBuf main_buf;
+    flow_buf_init(&main_buf, FLOWB_MAX_IMAGE);
+    size_t midx = 0u;
+    if (!compile_block_lines(&main_lines, &midx, NULL, NULL, NULL, &main_buf, cerr, sizeof(cerr))) {
+        flow_buf_free(&main_buf);
+        flow_buf_free(&defs_buf);
+        src_lines_free(&all_lines);
+        src_lines_free(&main_lines);
+        flow_set_error(rt, "F2001: %s", cerr);
+        return FLOW_ERR_COMPILE;
+    }
+    src_lines_free(&all_lines);
+    src_lines_free(&main_lines);
 
     FlowBuf img;
     flow_buf_init(&img, FLOWB_MAX_IMAGE);
     static const uint8_t hdr[8] = {'F', 'L', 'O', 'W', 'B', 1u, 0u, 1u};
     flow_buf_append(&img, hdr, 8u);
-    wr_u32(&img, 0u); /* 0 definitions */
-    wr_u32(&img, stmt_count);
-    if (stmts.len > 0u) flow_buf_append(&img, stmts.data, stmts.len);
-    flow_buf_free(&stmts);
+    wr_u32(&img, def_count);
+    if (defs_buf.len > 0u) flow_buf_append(&img, defs_buf.data, defs_buf.len);
+    if (main_buf.len > 0u) flow_buf_append(&img, main_buf.data, main_buf.len);
+    flow_buf_free(&defs_buf);
+    flow_buf_free(&main_buf);
 
     if (img.oom) {
         flow_buf_free(&img);

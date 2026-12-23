@@ -350,6 +350,55 @@ Define wm expr ty with ir as list of text and pos as whole number and st as list
         Return 3
     Otherwise if tag is "E_RD"
         Return result of wm find var ty with (st, item (pos plus 3) of ir)
+    Otherwise if tag is "E_LIST"
+        Set lety to result of wm parse int with (item (pos plus 3) of ir)
+        If lety is 1
+            Return 6
+        Otherwise if lety is 4
+            Return 9
+        End if
+        Return 0
+    Otherwise if tag is "E_LEN"
+        Return 1
+    Otherwise if tag is "E_ITEM"
+        # E_ITEM: cur+3 is idx expr, followed by list expr; find list expr type by skipping idx expr
+        # Simpler: scan forward or infer from list var (we support whole=1 and bool=4 lists)
+        Set sub to pos plus 3
+        # Skip simple idx expr to find list expr
+        Set depth to 1
+        While depth is greater than 0 and sub is at most length of ir
+            Set stg to item sub of ir
+            If stg is "E_WHL" or stg is "E_DEC" or stg is "E_RD"
+                Increase sub by 4
+                Decrease depth by 1
+            Otherwise if stg is "E_TRU" or stg is "E_FLS" or stg is "E_NOTH"
+                Increase sub by 3
+                Decrease depth by 1
+            Otherwise if stg is "E_TXT"
+                Increase sub by 5
+                Decrease depth by 1
+            Otherwise if stg is "E_OP"
+                Set sopc to result of wm parse int with (item (sub plus 3) of ir)
+                Increase sub by 4
+                If sopc is not 18
+                    Increase depth by 1
+                End if
+            Otherwise if stg is "E_LEN"
+                Increase sub by 3
+            Otherwise if stg is "E_ITEM"
+                Increase sub by 3
+                Increase depth by 1
+            Otherwise
+                Return 1
+            End if
+        End while
+        If sub is at most length of ir
+            Set lty to result of wm expr ty with (ir, sub, st)
+            If lty is 9
+                Return 4
+            End if
+        End if
+        Return 1
     Otherwise if tag is "E_OP"
         Set opc to result of wm parse int with (item (pos plus 3) of ir)
         If opc is at least 16 and opc is at most 24
@@ -373,7 +422,7 @@ Define wm emit expr with ir as list of text and st as list of text returning lis
     Set ln to item (cur plus 1) of ir
     Set cl to item (cur plus 2) of ir
     Set ety to result of wm expr ty with (ir, cur, st)
-    If ety is not 1 and ety is not 4
+    If ety is not 1 and ety is not 4 and ety is not 6 and ety is not 9
         Return result of wm err with ("5002", ln, cl, "Unsupported WebAssembly preview operation. Use flow run for this program.")
     End if
     Set st to result of wm push code with (st, result of wm tick with (0))
@@ -395,6 +444,66 @@ Define wm emit expr with ir as list of text and st as list of text returning lis
         End if
         Set st to result of wm put cur with (st, cur plus 4)
         Return result of wm push code with (st, result of wm local op with (32, lidx))
+    Otherwise if tag is "E_LIST"
+        Set lety to result of wm parse int with (item (cur plus 3) of ir)
+        If lety is not 1 and lety is not 4
+            Return result of wm err with ("5002", ln, cl, "Unsupported WebAssembly list element type.")
+        End if
+        Set icnt to result of wm parse int with (item (cur plus 4) of ir)
+        Set lcap to 256
+        If icnt is at least 256
+            Set lcap to icnt multiplied by 2
+        End if
+        Set alloc bytes to 16 plus lcap multiplied by 8
+        Set st to result of wm alloc local with (st)
+        Set base loc to result of wm parse int with (item 6 of st) plus 6
+        Set st to result of wm put cur with (st, cur plus 5)
+        # base = global 1; global 1 += alloc_bytes; [base+0]=icnt; [base+8]=lcap
+        Set cinit to "23012204" followed by result of wm i32 const with (alloc bytes) followed by "6a2401"
+        Set cinit to cinit followed by "2004ad" followed by result of wm local op with (33, base loc)
+        Set cinit to cinit followed by "2004" followed by result of wm i64 const with (icnt) followed by "370300"
+        Set cinit to cinit followed by "2004" followed by result of wm i64 const with (lcap) followed by "370308"
+        Set st to result of wm push code with (st, cinit)
+        Set ei to 0
+        While ei is below icnt
+            Set st to result of wm push code with (st, result of wm local op with (32, base loc) followed by "a7" followed by result of wm i32 const with (16 plus ei multiplied by 8) followed by "6a")
+            Set st to result of wm emit expr with (ir, st)
+            If item 1 of st is "ERR"
+                Return st
+            End if
+            Set st to result of wm push code with (st, "370300")
+            Increase ei by 1
+        End while
+        Return result of wm push code with (st, result of wm local op with (32, base loc))
+    Otherwise if tag is "E_LEN"
+        Set st to result of wm put cur with (st, cur plus 3)
+        Set st to result of wm emit expr with (ir, st)
+        If item 1 of st is "ERR"
+            Return st
+        End if
+        Return result of wm push code with (st, "a7290300")
+    Otherwise if tag is "E_ITEM"
+        Set st to result of wm put cur with (st, cur plus 3)
+        # Emit index expr -> local 1
+        Set st to result of wm emit expr with (ir, st)
+        If item 1 of st is "ERR"
+            Return st
+        End if
+        Set st to result of wm alloc local with (st)
+        Set idx loc to result of wm parse int with (item 6 of st) plus 6
+        Set st to result of wm push code with (st, result of wm local op with (33, idx loc))
+        # Emit list expr -> local 2 (base)
+        Set st to result of wm emit expr with (ir, st)
+        If item 1 of st is "ERR"
+            Return st
+        End if
+        Set st to result of wm push code with (st, "2102")
+        # Bounds check: idx < 1 or idx > len -> fail(3)
+        Set bchk to result of wm local op with (32, idx loc) followed by "420153" followed by result of wm fail cond with (3)
+        Set bchk to bchk followed by result of wm local op with (32, idx loc) followed by "2002a729030055" followed by result of wm fail cond with (3)
+        # Load [base + 16 + (idx - 1) * 8]
+        Set ld to "2002a741106a" followed by result of wm local op with (32, idx loc) followed by "42017da741086c6a290300"
+        Return result of wm push code with (st, bchk followed by ld)
     Otherwise if tag is "E_OP"
         Set opc to result of wm parse int with (item (cur plus 3) of ir)
         Set st to result of wm put cur with (st, cur plus 4)
@@ -560,7 +669,7 @@ Define wm emit block with ir as list of text and st as list of text and ldepth a
         If tag is "S_SET"
             Set nm to item (cur plus 3) of ir
             Set vty to result of wm parse int with (item (cur plus 4) of ir)
-            If vty is not 1 and vty is not 4
+            If vty is not 1 and vty is not 4 and vty is not 6 and vty is not 9
                 Return result of wm err with ("5002", ln, cl, "Unsupported WebAssembly preview operation. Use flow run for this program.")
             End if
             Set st to result of wm put cur with (st, cur plus 5)
@@ -649,6 +758,60 @@ Define wm emit block with ir as list of text and st as list of text and ldepth a
         Otherwise if tag is "S_CNT"
             Set st to result of wm put cur with (st, cur plus 3)
             Set st to result of wm push code with (st, result of wm local op with (12, ldepth))
+        Otherwise if tag is "S_APP"
+            Set nm to item (cur plus 3) of ir
+            Set lidx to result of wm find var idx with (st, nm)
+            If lidx is 0
+                Return result of wm err with ("5002", ln, cl, "Unsupported WebAssembly preview operation. Use flow run for this program.")
+            End if
+            Set st to result of wm put cur with (st, cur plus 4)
+            Set st to result of wm emit expr with (ir, st)
+            If item 1 of st is "ERR"
+                Return st
+            End if
+            # val in local 1, len in local 2; check len >= cap -> fail(3); store val at base+16+len*8; store len+1 at base+0
+            Set ac to "2101"
+            Set ac to ac followed by result of wm local op with (32, lidx) followed by "a72903002202"
+            Set ac to ac followed by result of wm local op with (32, lidx) followed by "a729030859" followed by result of wm fail cond with (3)
+            Set ac to ac followed by result of wm local op with (32, lidx) followed by "a741106a2002a741086c6a2001370300"
+            Set ac to ac followed by result of wm local op with (32, lidx) followed by "a7200242017c370300"
+            Set st to result of wm push code with (st, ac)
+        Otherwise if tag is "S_FOREACH"
+            Set vnm to item (cur plus 3) of ir
+            Set lpos to cur plus 4
+            Set lty to result of wm expr ty with (ir, lpos, st)
+            Set evty to 1
+            If lty is 9
+                Set evty to 4
+            End if
+            Set st to result of wm put cur with (st, lpos)
+            Set st to result of wm emit expr with (ir, st)
+            If item 1 of st is "ERR"
+                Return st
+            End if
+            Set st to result of wm alloc local with (st)
+            Set lst loc to result of wm parse int with (item 6 of st) plus 6
+            Set st to result of wm alloc local with (st)
+            Set idx loc to result of wm parse int with (item 6 of st) plus 6
+            Set vloc to result of wm find var idx with (st, vnm)
+            If vloc is 0
+                Set st to result of wm alloc local with (st)
+                Set vloc to result of wm parse int with (item 6 of st) plus 6
+                Set st to result of wm push var with (st, vnm, vloc, evty)
+            End if
+            # lst_loc = list_base; idx_loc = 1; block { loop { if idx_loc > len br 1; vloc = item idx_loc of lst_loc; idx_loc += 1; body; br 0 } }
+            Set fc to result of wm local op with (33, lst loc) followed by "4201" followed by result of wm local op with (33, idx loc)
+            Set fc to fc followed by "02400340"
+            Set fc to fc followed by result of wm local op with (32, idx loc) followed by result of wm local op with (32, lst loc) followed by "a7290300550d01"
+            Set fc to fc followed by result of wm local op with (32, lst loc) followed by "a741106a" followed by result of wm local op with (32, idx loc) followed by "42017da741086c6a290300" followed by result of wm local op with (33, vloc)
+            Set fc to fc followed by result of wm local op with (32, idx loc) followed by "42017c" followed by result of wm local op with (33, idx loc)
+            Set fc to fc followed by result of wm tick with (0)
+            Set st to result of wm push code with (st, fc)
+            Set st to result of wm emit block with (ir, st, 0)
+            If item 1 of st is "ERR"
+                Return st
+            End if
+            Set st to result of wm push code with (st, "0c000b0b")
         Otherwise if tag is "S_HLT"
             Set st to result of wm put cur with (st, cur plus 3)
             Set st to result of wm push code with (st, "41000f")
@@ -706,12 +869,14 @@ Define emit wasm with ir as list of text and budget as whole number
     Set out to out followed by result of wm section with (1, "016000017f")
     # Section 3: Function [0]
     Set out to out followed by result of wm section with (3, "0100")
-    # Section 5: Memory [min=pages, max=pages]
-    Set pages to result of wm ceil pages with (4194336 plus data len)
+    # Section 5: Memory [min=pages, max=pages] (+64 KiB heap for lists)
+    Set heap base to 4194336 plus data len plus 8
+    Set pages to result of wm ceil pages with (heap base plus 65536)
     Set mem body to "0101" followed by result of wm uleb with (pages) followed by result of wm uleb with (pages)
     Set out to out followed by result of wm section with (5, mem body)
-    # Section 6: Global [mut i32 = 0]
-    Set out to out followed by result of wm section with (6, "017f0141000b")
+    # Section 6: Globals [global 0 = stdout len (mut i32 = 0), global 1 = heap ptr (mut i32 = heap_base)]
+    Set glob body to "027f0141000b7f0141" followed by result of wm sleb with (heap base) followed by "0b"
+    Set out to out followed by result of wm section with (6, glob body)
     # Section 7: Export ["run"=func 0, "memory"=mem 0, "length"=global 0]
     Set out to out followed by result of wm section with (7, "030372756e0000066d656d6f72790200066c656e6774680300")
     # Section 10: Code
