@@ -1,0 +1,21 @@
+# Recursion: factorial and Fibonacci
+Define factorial with x as whole number returning whole number
+    If x is zero
+        Return 1
+    End if
+    Give back x times result of factorial with (x minus 1)
+End definition
+
+Define fib with n as whole number returning whole number
+    If n is at most 1
+        Return n
+    End if
+    Return (result of fib with (n minus 1)) plus (result of fib with (n minus 2))
+End definition
+
+Say "5! = " followed by result of factorial with (5)
+Set k to 1
+While k is at most 10
+    Say "fib " followed by k followed by " = " followed by result of fib with (k)
+    Increase k by 1
+End while

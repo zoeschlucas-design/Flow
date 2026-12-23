@@ -1,0 +1,30 @@
+# Procedures and functions
+Define greet with person as text
+    Say "Hello, " followed by person
+End definition
+
+Define calculate total with price as decimal and quantity as whole number returning decimal
+    Return price multiplied by quantity
+End definition
+
+Define countdown with start as whole number
+    Set n to start
+    While n is greater than 0
+        Say n
+        Decrease n by 1
+    End while
+    Say "Liftoff!"
+End definition
+
+Define larger with x as whole number and y as whole number returning whole number
+    If x is greater than y
+        Return x
+    End if
+    Return y
+End definition
+
+Run greet with "Lucas"
+Set total to result of calculate total with (19.99, 3)
+Say total
+Run countdown with three
+Say "Larger: " followed by result of larger with (12, 7)
