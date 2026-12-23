@@ -133,7 +133,7 @@ Built-in `parse json`, `format json`, `json field ... of ...`, `http get`, `http
 
 - `Extern` / `Call` C FFI syntax is not wired into `flowc` yet (C hosts embed `libflow` / `libflow_gfx` directly).
 - `Say` does not print a whole list directly (print items or `length of`).
-- WebAssembly emitter (`flowc_wasm.flow`) supports `whole number` and `boolean` lists, `Append`, and `For each`, but not text lists or user-defined functions yet.
+- WebAssembly emitter (`flowc_wasm.flow`) supports `whole number`, `boolean`, `text`, lists of all three (with `Append`, `item N of`, `length of`, and `For each`), string concatenation & equality, and user-defined functions & procedures (including recursion); `decimal`, maps, records, choices/`Match`, `Try`/`On error`, and JSON/HTTP/channels run on FlowVM.
 - `flowpkg` implements `lock` and `verify` over its stdin protocol.
 
 ## Watch out for reserved words in names

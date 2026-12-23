@@ -233,8 +233,15 @@ note "PASS step 4: C99 runtime 10/10 checks (shared + static linkage), no rustc/
 note "Step 5: pure-Flow WebAssembly emitter via native flowc + flowvm"
 flowc_bytecode "$root/compiler/flowc_wasm.flow" "$out/flowc_wasm.flowb"
 wasm_passed=0
-for name in web_counter web_pong; do
-    src="$root/examples/$name.flow"
+wasm_total=4
+for spec in \
+    "web_counter:examples/web_counter.flow" \
+    "web_pong:examples/web_pong.flow" \
+    "ch08_canvas_bars:docs/course/examples/ch08_canvas_bars.flow" \
+    "web_functions_text_lists:examples/web_functions_text_lists.flow"; do
+    name=${spec%%:*}
+    rel=${spec#*:}
+    src="$root/$rel"
     {
         printf 'wasm\n1\n'
         lines "$src"
@@ -248,12 +255,12 @@ for name in web_counter web_pong; do
         cat "$out/$name.wasm.payload"
     } > "$out/$name.wasm.in"
     clean_env "$out/bin/flowvm" < "$out/$name.wasm.in" > "$out/$name.wasm.out" 2> "$out/$name.wasm.err" \
-        || fail "flowc_wasm failed on examples/$name.flow"
-    has_marker "$out/$name.wasm.out" WASM_HEX_BEGIN || fail "no WASM_HEX_BEGIN for examples/$name.flow (see $out/$name.wasm.out)"
+        || fail "flowc_wasm failed on $rel"
+    has_marker "$out/$name.wasm.out" WASM_HEX_BEGIN || fail "no WASM_HEX_BEGIN for $rel (see $out/$name.wasm.out)"
     hex_to_bin WASM_HEX < "$out/$name.wasm.out" > "$out/$name.wasm"
     magic=$(od -An -tx1 -N4 "$out/$name.wasm" | tr -d ' \n')
-    [ "$magic" = "0061736d" ] || fail "examples/$name.flow did not produce a WebAssembly module (magic $magic)"
-    note "  PASS compiler/flowc_wasm.flow -> examples/$name.flow ($(bytes "$out/$name.wasm") byte .wasm module)"
+    [ "$magic" = "0061736d" ] || fail "$rel did not produce a WebAssembly module (magic $magic)"
+    note "  PASS compiler/flowc_wasm.flow -> $rel ($(bytes "$out/$name.wasm") byte .wasm module)"
     wasm_passed=$((wasm_passed + 1))
 done
 
@@ -289,14 +296,20 @@ rt.stopLoop();
 if (res.status !== 0) process.exit(2);
 process.stdout.write(JSON.stringify({ commands: res.commands.length, stdout: res.stdout }));
 EOF
-    for name in web_counter web_pong; do
+    for name in web_counter web_pong ch08_canvas_bars web_functions_text_lists; do
         node "$out/run_wasm.mjs" "$root/web/flow-web-runtime.js" "$out/$name.wasm" > "$out/$name.web.json" \
             || fail "web runtime failed to execute $name.wasm"
         note "  PASS web/flow-web-runtime.js executed $name.wasm: $(cat "$out/$name.web.json")"
     done
-    web_note="web runtime executed 2/2 Wasm modules"
+    grep -q 'joined=alpha, beta, gamma, Hello, Flow!' "$out/web_functions_text_lists.web.json" || fail "web_functions_text_lists joined output mismatch"
+    grep -q 'built=v-1, v-2, v-3' "$out/web_functions_text_lists.web.json" || fail "web_functions_text_lists list-return output mismatch"
+    grep -q 'fact6=720' "$out/web_functions_text_lists.web.json" || fail "web_functions_text_lists factorial output mismatch"
+    grep -q 'fib8=21' "$out/web_functions_text_lists.web.json" || fail "web_functions_text_lists fib output mismatch"
+    grep -q 'tlen=12' "$out/web_functions_text_lists.web.json" || fail "web_functions_text_lists text length output mismatch"
+    grep -q '"commands":1' "$out/web_functions_text_lists.web.json" || fail "web_functions_text_lists DOM command count mismatch"
+    web_note="web runtime executed $wasm_total/$wasm_total Wasm modules"
 fi
-note "PASS step 5: $wasm_passed/2 WebAssembly modules emitted by pure-Flow compiler; $web_note"
+note "PASS step 5: $wasm_passed/$wasm_total WebAssembly modules emitted by pure-Flow compiler; $web_note"
 
 rm -f "$out/.in" "$out/.hex" "$out/.err"
 echo "build-and-test.sh: OK: all 5 steps passed with zero Rust and zero Cargo"

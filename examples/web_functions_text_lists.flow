@@ -1,0 +1,64 @@
+# Flow WebAssembly Test: text lists, dynamic strings, and user-defined functions & procedures
+
+Define factorial with n as whole number returning whole number
+    If n is at most 1
+        Return 1
+    End if
+    Return n multiplied by result of factorial with (n minus 1)
+End definition
+
+Define fib with n as whole number returning whole number
+    If n is at most 1
+        Return n
+    End if
+    Return result of fib with (n minus 1) plus result of fib with (n minus 2)
+End definition
+
+Define greet with name as text returning text
+    Return "Hello, " followed by name followed by "!"
+End definition
+
+Define build tags with prefix as text returning list of text
+    Set out to list of text (prefix followed by "-1", prefix followed by "-2")
+    Return out
+End definition
+
+Define join labels with items as list of text returning text
+    Set out to ""
+    Set first to true
+    For each label in items
+        If first
+            Set out to label
+            Set first to false
+        Otherwise
+            Set out to out followed by ", " followed by label
+        End if
+    End for
+    Return out
+End definition
+
+Define emit badge with title as text and value as whole number
+    Say "{\"op\":\"dom.create\",\"id\":\"badge-" followed by title followed by "\",\"tag\":\"div\",\"parent\":\"app\",\"text\":\"" followed by title followed by ": " followed by value followed by "\"}"
+End definition
+
+Set tags to list of text ("alpha", "beta")
+Set dynamic tag to "gam" followed by "ma"
+Append dynamic tag to tags
+Append result of greet with ("Flow") to tags
+
+Set built to result of build tags with ("v")
+Append "v-3" to built
+
+Say "count=" followed by length of tags
+Say "item1=" followed by item 1 of tags
+Say "item3=" followed by item 3 of tags
+Say "item4=" followed by item 4 of tags
+Say "joined=" followed by result of join labels with (tags)
+Say "built=" followed by result of join labels with (built)
+Say "fact6=" followed by result of factorial with (6)
+Say "fib8=" followed by result of fib with (8)
+Say "eq=" followed by (item 3 of tags is "gamma")
+Say "neq=" followed by (item 1 of tags is not "beta")
+Say "tlen=" followed by length of item 4 of tags
+
+Run emit badge with "score", result of factorial with (5)
