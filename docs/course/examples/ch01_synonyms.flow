@@ -1,0 +1,8 @@
+# The same meaning, written with other standard phrases
+Print "Synonyms demo"
+Let score be twenty five
+Add five to score
+Subtract three from score
+Display "Score: " followed by score.
+Make label equal to "Level " followed by score
+Show label

@@ -65,6 +65,7 @@ Or run `make`. The script:
 
 ## Documentation
 
+- **[Flow Textbook & Learning Course](docs/course/README.md)** — start here if you are new to Flow
 - [Language specification](FLOW_SPEC.md) · [Vision](FLOW_VISION.md) · [Authorship](AUTHORSHIP.md)
 - [Independence](docs/INDEPENDENCE.md) · [Self-hosting](docs/SELF_HOSTING.md) · [Native compilation](docs/NATIVE.md) · [FlowB bytecode](docs/FLOWB.md)
 - [Packages](docs/PACKAGES.md) · [Standard library and registry](docs/STDLIB_AND_REGISTRY.md) · [Networking and concurrency](docs/NET_AND_CONCURRENCY.md)

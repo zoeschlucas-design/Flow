@@ -1,0 +1,12 @@
+# Variables, Increase, Decrease, and a decision
+Set account balance to 100
+Increase account balance by ten
+Say "Your balance is " followed by account balance
+
+Decrease account balance by 25
+If account balance is at least 80
+    Say "You still have at least 80."
+Otherwise
+    Say "Your balance is below 80."
+End if
+Say "Final balance: " followed by account balance
