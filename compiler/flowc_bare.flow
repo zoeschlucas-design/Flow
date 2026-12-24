@@ -1,40 +1,3 @@
-# Flow Self-Hosted Freestanding Bare-Metal & UEFI x86-64 Compiler Driver written in Flow
-# Composed with compiler/frontend.flow, compiler/checker.flow, and compiler/native_bare.flow
-# into compiler/flowc_bare.flow.
-# Protocol (stdin):
-#   line 1: mode ("bare-elf64" or "uefi-pe64")
-#   line 2: collections profile ("1" or "0")
-#   line 3: source line count (whole number)
-#   lines 4..: Flow source lines
-
-Ask "" and save the answer as mode as text
-Ask "" and save the answer as coll str as text
-Ask "" and save the answer as line cnt as whole number
-Set coll to coll str is "1"
-Set src lines to list of text ()
-Repeat line cnt times
-    Ask "" and save the answer as src line as text
-    Append src line to src lines
-End repeat
-
-If mode is not "bare-elf64" and mode is not "uefi-pe64"
-    Say "FLOW_ERR:4001:1:1:Expected bare-elf64 or uefi-pe64 mode"
-    Halt
-End if
-
-Set parsed ir to result of parse src with (src lines, coll)
-If item 1 of parsed ir is "ERR"
-    Say "FLOW_ERR:" followed by item 2 of parsed ir followed by ":" followed by item 3 of parsed ir followed by ":" followed by item 4 of parsed ir followed by ":" followed by item 5 of parsed ir
-    Halt
-End if
-
-Set checked ir to result of analyze ir with (parsed ir)
-If item 1 of checked ir is "ERR"
-    Say "FLOW_ERR:" followed by item 2 of checked ir followed by ":" followed by item 3 of checked ir followed by ":" followed by item 4 of checked ir followed by ":" followed by item 5 of checked ir
-    Halt
-End if
-
-Run emit native bare with checked ir, mode
 # Flow Frontend (Lexer + Parser) written in Flow
 # Tokenizes and parses Flow 0.1 + collections source into canonical preorder IR.
 # Reports syntax errors with Flow diagnostic codes F1001-F1004 and line:col locations.
@@ -3220,6 +3183,8 @@ Define builtin sig with nm as text returning list of text
         Return list of text ("1", "1", "1", "1", "1", "1", "1")
     Otherwise if nm is "call ptr6"
         Return list of text ("1", "1", "1", "1", "1", "1", "1", "1")
+    Otherwise if nm is "call sysv1"
+        Return list of text ("1", "1", "1")
     End if
     Return list of text ()
 End definition
@@ -5181,7 +5146,7 @@ Define nb emit uefi image with code len as whole number and chunks as list of te
     End if
     Set rdata raw to result of nb align up with (rdata tot, 512)
     Set bss rva to rdata rva plus result of nb align up with (rdata tot, 4096)
-    Set reloc rva to bss rva plus 65536
+    Set reloc rva to bss rva plus 8388608
     Set img sz to reloc rva plus 4096
     Set z8 to "0000000000000000"
     Set z16 to z8 followed by z8
@@ -5194,15 +5159,15 @@ Define nb emit uefi image with code len as whole number and chunks as list of te
     Say "0e1fba0e00b409cd21b8014ccd21546869732070726f6772616d2063616e6e6f742062652072756e20696e20444f53206d6f64652e0d0d0a2400000000000000"
     # PE signature + COFF header (24 bytes: Machine=0x8664, NumberOfSections=4, SizeOfOptionalHeader=0xF0, Characteristics=0x0022)
     # Optional header standard + Windows-specific (112 bytes: Magic=0x020B, Entry=0x1000, BaseOfCode=0x1000, ImageBase=0x140000000, SecAlign=0x1000, FileAlign=0x200, SizeOfHeaders=0x400, Subsystem=10 EFI_APPLICATION)
-    Say "5045000064860400000000000000000000000000f00022000b020100" followed by result of nb hex i32 with (code raw) followed by result of nb hex i32 with (rdata raw plus 512) followed by "0000010000100000001000000000004001000000001000000002000000000000000000000000000000000000" followed by result of nb hex i32 with (img sz) followed by "00040000000000000a00000000001000000000000010000000000000000010000000000000100000000000000000000010000000"
+    Say "5045000064860400000000000000000000000000f00022000b020100" followed by result of nb hex i32 with (code raw) followed by result of nb hex i32 with (rdata raw plus 512) followed by "0000800000100000001000000000004001000000001000000002000000000000000000000000000000000000" followed by result of nb hex i32 with (img sz) followed by "00040000000000000a00000000001000000000000010000000000000000010000000000000100000000000000000000010000000"
     # Data directories (16 * 8 = 128 bytes): Dir 0..4 zero (40 bytes), Dir 5 BaseReloc = (reloc_rva, 12), Dir 6..15 zero (80 bytes)
     Say z32 followed by z8 followed by result of nb hex i32 with (reloc rva) followed by "0c000000" followed by z32 followed by z32 followed by z16
     # Section 1: .text (40 bytes)
     Say "2e74657874000000" followed by result of nb hex i32 with (code len) followed by "00100000" followed by result of nb hex i32 with (code raw) followed by "0004000000000000000000000000000020000060"
     # Section 2: .rdata (40 bytes)
     Say "2e72646174610000" followed by result of nb hex i32 with (rdata tot) followed by result of nb hex i32 with (rdata rva) followed by result of nb hex i32 with (rdata raw) followed by result of nb hex i32 with (1024 plus code raw) followed by "00000000000000000000000040000040"
-    # Section 3: .bss (40 bytes, 64 KiB zero-initialized R/W)
-    Say "2e62737300000000" followed by "00000100" followed by result of nb hex i32 with (bss rva) followed by "0000000000000000000000000000000000000000800000c0"
+    # Section 3: .bss (40 bytes, 8 MiB zero-initialized R/W)
+    Say "2e62737300000000" followed by "00008000" followed by result of nb hex i32 with (bss rva) followed by "0000000000000000000000000000000000000000800000c0"
     # Section 4: .reloc (40 bytes, valid empty base-relocation block so OVMF can relocate anywhere)
     Say "2e72656c6f630000" followed by "0c000000" followed by result of nb hex i32 with (reloc rva) followed by "00020000" followed by result of nb hex i32 with (1024 plus code raw plus rdata raw) followed by "00000000000000000000000040000042"
     # Pad headers from 552 bytes to 1024 bytes (472 zero bytes)
@@ -5243,8 +5208,8 @@ Define nb emit elf64 image with code len as whole number and chunks as list of t
     Say "7f454c4602010100000000000000000002003e0001000000" followed by result of nb hex i64 with (base va plus 4096) followed by "4000000000000000000000000000000000000000400038000200000000000000"
     # PT_LOAD #0: R|X (.text + .rodata) at offset 0x1000, VA/PA = 0x00201000
     Say "0100000005000000" followed by result of nb hex i64 with (4096) followed by result of nb hex i64 with (base va plus 4096) followed by result of nb hex i64 with (base va plus 4096) followed by result of nb hex i64 with (seg0 sz) followed by result of nb hex i64 with (seg0 sz) followed by result of nb hex i64 with (4096)
-    # PT_LOAD #1: R|W (.bss, 64 KiB) at VA/PA = base_va + bss_rva
-    Say "0100000006000000" followed by z8 followed by result of nb hex i64 with (base va plus bss rva) followed by result of nb hex i64 with (base va plus bss rva) followed by z8 followed by result of nb hex i64 with (65536) followed by result of nb hex i64 with (4096)
+    # PT_LOAD #1: R|W (.bss, 8 MiB) at VA/PA = base_va + bss_rva
+    Say "0100000006000000" followed by z8 followed by result of nb hex i64 with (base va plus bss rva) followed by result of nb hex i64 with (base va plus bss rva) followed by z8 followed by result of nb hex i64 with (8388608) followed by result of nb hex i64 with (4096)
     # Pad headers from 176 bytes to 4096 bytes (3920 zero bytes)
     Run nb emit zeros with 3920
 
@@ -5879,6 +5844,10 @@ Define emit native bare with ir as list of text and mode as text
                 Increase code len by 7
                 Append length of chunks to base patches
                 Append code len to base patches
+            # Explicit SysV AMD64 1-arg indirect call (for UEFI -> ELF64 kernel handoff)
+            Otherwise if s1 is "call sysv1"
+                Append "534889e34883e4f04c8b5310488b7b0841ffd24889dc5b4883c410" to chunks
+                Increase code len by 27
             # Indirect target-ABI function pointer calls (call ptr0..call ptr6)
             Otherwise if s1 is "call ptr0" or s1 is "call ptr1" or s1 is "call ptr2" or s1 is "call ptr3" or s1 is "call ptr4" or s1 is "call ptr5" or s1 is "call ptr6"
                 Set n2 to n1 minus 1
@@ -6051,3 +6020,40 @@ Define emit native bare with ir as list of text and mode as text
         Run nb emit elf64 image with code len, chunks, patches, rodata len, rodata chunks
     End if
 End definition
+# Flow Self-Hosted Freestanding Bare-Metal & UEFI x86-64 Compiler Driver written in Flow
+# Composed with compiler/frontend.flow, compiler/checker.flow, and compiler/native_bare.flow
+# into compiler/flowc_bare.flow.
+# Protocol (stdin):
+#   line 1: mode ("bare-elf64" or "uefi-pe64")
+#   line 2: collections profile ("1" or "0")
+#   line 3: source line count (whole number)
+#   lines 4..: Flow source lines
+
+Ask "" and save the answer as mode as text
+Ask "" and save the answer as coll str as text
+Ask "" and save the answer as line cnt as whole number
+Set coll to coll str is "1"
+Set src lines to list of text ()
+Repeat line cnt times
+    Ask "" and save the answer as src line as text
+    Append src line to src lines
+End repeat
+
+If mode is not "bare-elf64" and mode is not "uefi-pe64"
+    Say "FLOW_ERR:4001:1:1:Expected bare-elf64 or uefi-pe64 mode"
+    Halt
+End if
+
+Set parsed ir to result of parse src with (src lines, coll)
+If item 1 of parsed ir is "ERR"
+    Say "FLOW_ERR:" followed by item 2 of parsed ir followed by ":" followed by item 3 of parsed ir followed by ":" followed by item 4 of parsed ir followed by ":" followed by item 5 of parsed ir
+    Halt
+End if
+
+Set checked ir to result of analyze ir with (parsed ir)
+If item 1 of checked ir is "ERR"
+    Say "FLOW_ERR:" followed by item 2 of checked ir followed by ":" followed by item 3 of checked ir followed by ":" followed by item 4 of checked ir followed by ":" followed by item 5 of checked ir
+    Halt
+End if
+
+Run emit native bare with checked ir, mode

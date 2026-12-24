@@ -1,532 +1,3 @@
-# Flow Self-Hosted Compiler Driver written in Flow
-# Composed with compiler/frontend.flow, compiler/checker.flow, and compiler/compiler.flow into compiler/flowc.flow.
-# Protocol (stdin):
-#   line 1: mode ("frontend", "check", "compile", "check-modules", or "compile-modules")
-#   line 2: collections profile ("1" or "0")
-#   line 3: source line count (whole number)
-#   lines 4..: Flow source lines
-#   (for check-modules / compile-modules):
-#     module count M (whole number)
-#     repeated M times:
-#       package name (text)
-#       module source line count (whole number)
-#       module source lines
-
-Define mod mangle ty with t as text and local defs as list of text and pfx as text returning text
-    If length of t is at least 3 and byte 1 of t is 85 and byte 2 of t is 58
-        Set nm to result of ty slice with (t, 3, length of t)
-        If result of find str with (local defs, nm) is not 0
-            Return "U:" followed by pfx followed by nm
-        End if
-        Return t
-    End if
-    If length of t is at least 3 and byte 1 of t is 76 and byte 2 of t is 58
-        Return "L:" followed by result of mod mangle ty with (result of ty slice with (t, 3, length of t), local defs, pfx)
-    End if
-    If length of t is at least 5 and byte 1 of t is 77 and byte 2 of t is 58
-        Set rk to result of mod mangle ty with (result of ty map key with (t), local defs, pfx)
-        Set rv to result of mod mangle ty with (result of ty map val with (t), local defs, pfx)
-        Return "M:" followed by rk followed by "|" followed by rv
-    End if
-    Return t
-End definition
-
-Define mod check cycle with cur idx as whole number and target idx as whole number and ed src as list of whole number and ed dst as list of whole number and depth as whole number returning boolean
-    If depth is greater than 64
-        Return true
-    End if
-    Set ei to 1
-    While ei is at most length of ed src
-        If item ei of ed src is cur idx
-            Set nxt to item ei of ed dst
-            If nxt is target idx
-                Return true
-            End if
-            If result of mod check cycle with (nxt, target idx, ed src, ed dst, depth plus 1)
-                Return true
-            End if
-        End if
-        Increase ei by 1
-    End while
-    Return false
-End definition
-
-Define mod rewrite ir with ir as list of text and pfx as text and local defs as list of text and use aliases as list of text and use targets as list of whole number and exp owner as list of whole number and exp sym as list of text returning list of text
-    # Rewrites a parsed module or main IR (starting at item 4, skipping MOD_USE/MOD_EXP):
-    # - Mangles local REC_DEF, ENUM_DEF, DEF, E_CALL, S_RUN, E_REC_NEW, E_CHOICE, and "U:..." types with pfx (if non-empty)
-    # - Lowers E_QCALL / S_QRUN using use aliases -> use targets and verifies export in exp owner/exp sym
-    Set out to list of text ()
-    Set cur to 4
-    Set total to length of ir
-    While cur is at most total
-        Set tag to item cur of ir
-        If tag is "MOD_USE"
-            Increase cur by 5
-        Otherwise if tag is "MOD_EXP"
-            Increase cur by 4
-        Otherwise if tag is "REC_DEF"
-            Append "REC_DEF" to out
-            Append item (cur plus 1) of ir to out
-            Append item (cur plus 2) of ir to out
-            Set rnm to item (cur plus 3) of ir
-            If length of pfx is greater than 0
-                Set rnm to pfx followed by rnm
-            End if
-            Append rnm to out
-            Set fcnt to result of parse int str with (item (cur plus 4) of ir)
-            Append item (cur plus 4) of ir to out
-            Increase cur by 5
-            Repeat fcnt times
-                Append item cur of ir to out
-                Append result of mod mangle ty with (item (cur plus 1) of ir, local defs, pfx) to out
-                Increase cur by 2
-            End repeat
-        Otherwise if tag is "ENUM_DEF"
-            Append "ENUM_DEF" to out
-            Append item (cur plus 1) of ir to out
-            Append item (cur plus 2) of ir to out
-            Set enm to item (cur plus 3) of ir
-            If length of pfx is greater than 0
-                Set enm to pfx followed by enm
-            End if
-            Append enm to out
-            Set vcnt to result of parse int str with (item (cur plus 4) of ir)
-            Append item (cur plus 4) of ir to out
-            Increase cur by 5
-            Repeat vcnt times
-                Append item cur of ir to out
-                Increase cur by 1
-            End repeat
-        Otherwise if tag is "DEF"
-            Append "DEF" to out
-            Append item (cur plus 1) of ir to out
-            Append item (cur plus 2) of ir to out
-            Set dnm to item (cur plus 3) of ir
-            If length of pfx is greater than 0
-                Set dnm to pfx followed by dnm
-            End if
-            Append dnm to out
-            Append result of mod mangle ty with (item (cur plus 4) of ir, local defs, pfx) to out
-            Set pcnt to result of parse int str with (item (cur plus 5) of ir)
-            Append item (cur plus 5) of ir to out
-            Increase cur by 6
-            Repeat pcnt times
-                Append item cur of ir to out
-                Append result of mod mangle ty with (item (cur plus 1) of ir, local defs, pfx) to out
-                Increase cur by 2
-            End repeat
-        Otherwise if tag is "E_QCALL" or tag is "S_QRUN"
-            Set qln to item (cur plus 1) of ir
-            Set qcl to item (cur plus 2) of ir
-            Set qal to item (cur plus 3) of ir
-            Set qnm to item (cur plus 4) of ir
-            Set qac to item (cur plus 5) of ir
-            Set aidx to result of find str with (use aliases, qal)
-            If aidx is 0
-                Return result of build err with ("2003", qln, qcl, "Unknown module alias")
-            End if
-            Set tidx to item aidx of use targets
-            Set was exp to false
-            Set ei to 1
-            While ei is at most length of exp owner
-                If item ei of exp owner is tidx and item ei of exp sym is qnm
-                    Set was exp to true
-                    Break
-                End if
-                Increase ei by 1
-            End while
-            If not was exp
-                Return result of build err with ("2005", qln, qcl, "Symbol is not exported by module")
-            End if
-            If tag is "E_QCALL"
-                Append "E_CALL" to out
-            Otherwise
-                Append "S_RUN" to out
-            End if
-            Append qln to out
-            Append qcl to out
-            Append ("mod" followed by tidx followed by " " followed by qnm) to out
-            Append qac to out
-            Increase cur by 6
-        Otherwise if tag is "E_CALL" or tag is "S_RUN"
-            Append tag to out
-            Append item (cur plus 1) of ir to out
-            Append item (cur plus 2) of ir to out
-            Set cnm to item (cur plus 3) of ir
-            If length of pfx is greater than 0 and result of find str with (local defs, cnm) is not 0
-                Set cnm to pfx followed by cnm
-            End if
-            Append cnm to out
-            Append item (cur plus 4) of ir to out
-            Increase cur by 5
-        Otherwise if tag is "E_REC_NEW"
-            Append tag to out
-            Append item (cur plus 1) of ir to out
-            Append item (cur plus 2) of ir to out
-            Set rnm to item (cur plus 3) of ir
-            If length of pfx is greater than 0 and result of find str with (local defs, rnm) is not 0
-                Set rnm to pfx followed by rnm
-            End if
-            Append rnm to out
-            Append item (cur plus 4) of ir to out
-            Increase cur by 5
-        Otherwise if tag is "E_CHOICE"
-            Append tag to out
-            Append item (cur plus 1) of ir to out
-            Append item (cur plus 2) of ir to out
-            Set cnm to item (cur plus 3) of ir
-            If length of pfx is greater than 0 and result of find str with (local defs, cnm) is not 0
-                Set cnm to pfx followed by cnm
-            End if
-            Append cnm to out
-            Append item (cur plus 4) of ir to out
-            Increase cur by 5
-        Otherwise if tag is "S_SET"
-            Append tag to out
-            Append item (cur plus 1) of ir to out
-            Append item (cur plus 2) of ir to out
-            Append item (cur plus 3) of ir to out
-            Append result of mod mangle ty with (item (cur plus 4) of ir, local defs, pfx) to out
-            Increase cur by 5
-        Otherwise if tag is "S_ASK"
-            Append tag to out
-            Append item (cur plus 1) of ir to out
-            Append item (cur plus 2) of ir to out
-            Append item (cur plus 3) of ir to out
-            Append item (cur plus 4) of ir to out
-            Append item (cur plus 5) of ir to out
-            Append result of mod mangle ty with (item (cur plus 6) of ir, local defs, pfx) to out
-            Increase cur by 7
-        Otherwise if tag is "E_LIST"
-            Append tag to out
-            Append item (cur plus 1) of ir to out
-            Append item (cur plus 2) of ir to out
-            Append result of mod mangle ty with (item (cur plus 3) of ir, local defs, pfx) to out
-            Append item (cur plus 4) of ir to out
-            Increase cur by 5
-        Otherwise if tag is "E_MAP"
-            Append tag to out
-            Append item (cur plus 1) of ir to out
-            Append item (cur plus 2) of ir to out
-            Append result of mod mangle ty with (item (cur plus 3) of ir, local defs, pfx) to out
-            Append result of mod mangle ty with (item (cur plus 4) of ir, local defs, pfx) to out
-            Append item (cur plus 5) of ir to out
-            Increase cur by 6
-        Otherwise
-            Append tag to out
-            Increase cur by 1
-        End if
-    End while
-    Return out
-End definition
-
-Ask "" and save the answer as mode as text
-Ask "" and save the answer as coll str as text
-Ask "" and save the answer as line cnt as whole number
-Set coll to coll str is "1"
-Set src lines to list of text ()
-Repeat line cnt times
-    Ask "" and save the answer as src line as text
-    Append src line to src lines
-End repeat
-
-Set parsed ir to result of parse src with (src lines, coll)
-If item 1 of parsed ir is "ERR"
-    Say "FLOW_ERR:" followed by item 2 of parsed ir followed by ":" followed by item 3 of parsed ir followed by ":" followed by item 4 of parsed ir followed by ":" followed by item 5 of parsed ir
-    Halt
-End if
-
-If mode is "compile-modules" or mode is "check-modules"
-    Ask "" and save the answer as mod cnt as whole number
-    Set mod pkgs to list of text ()
-    Set mod ir flat to list of text ()
-    Set mod ir start to list of whole number ()
-    Set mod ir len to list of whole number ()
-    Set mod dcnts to list of whole number ()
-    Set exp owner to list of whole number ()
-    Set exp sym to list of text ()
-    Set ed src to list of whole number ()
-    Set ed dst to list of whole number ()
-    Set mi to 1
-    While mi is at most mod cnt
-        Ask "" and save the answer as mpkg as text
-        Ask "" and save the answer as mlcnt as whole number
-        Set mlines to list of text ()
-        Repeat mlcnt times
-            Ask "" and save the answer as ml as text
-            Append ml to mlines
-        End repeat
-        Set mir to result of parse src with (mlines, coll)
-        If item 1 of mir is "ERR"
-            Say "FLOW_ERR:" followed by item 2 of mir followed by ":" followed by item 3 of mir followed by ":" followed by item 4 of mir followed by ":" followed by item 5 of mir
-            Halt
-        End if
-        Append mpkg to mod pkgs
-        Append (length of mod ir flat plus 1) to mod ir start
-        Append length of mir to mod ir len
-        Set mki to 1
-        While mki is at most length of mir
-            Append item mki of mir to mod ir flat
-            Increase mki by 1
-        End while
-        Append result of parse int str with (item 3 of mir) to mod dcnts
-        Increase mi by 1
-    End while
-    # Collect exports & local defs & verify 0 top-level statements per imported module
-    Set all rec ir to list of text ()
-    Set all enum ir to list of text ()
-    Set all def ir to list of text ()
-    Set total dcnt to result of parse int str with (item 3 of parsed ir)
-    Set mod local flat to list of text ()
-    Set mod local start to list of whole number ()
-    Set mod local cnt to list of whole number ()
-    Set mi to 1
-    While mi is at most mod cnt
-        Set mir to list of text ()
-        Set mbase to item mi of mod ir start
-        Set mlen to item mi of mod ir len
-        Set mki to 0
-        While mki is below mlen
-            Append item (mbase plus mki) of mod ir flat to mir
-            Increase mki by 1
-        End while
-        Set mdcnt to item mi of mod dcnts
-        Increase total dcnt by mdcnt
-        Set mcur to 4
-        Set mexps to list of text ()
-        Set mexp lns to list of text ()
-        Set mexp cls to list of text ()
-        While mcur is at most length of mir
-            Set mt to item mcur of mir
-            If mt is "MOD_USE"
-                Set upkg to item (mcur plus 3) of mir
-                Set tidx to result of find str with (mod pkgs, upkg)
-                If tidx is 0
-                    Say "FLOW_ERR:2005:" followed by item (mcur plus 1) of mir followed by ":" followed by item (mcur plus 2) of mir followed by ":Unknown module package"
-                    Halt
-                End if
-                Append mi to ed src
-                Append tidx to ed dst
-                Increase mcur by 5
-            Otherwise if mt is "MOD_EXP"
-                Append item (mcur plus 1) of mir to mexp lns
-                Append item (mcur plus 2) of mir to mexp cls
-                Append item (mcur plus 3) of mir to mexps
-                Append mi to exp owner
-                Append item (mcur plus 3) of mir to exp sym
-                Increase mcur by 4
-            Otherwise
-                Break
-            End if
-        End while
-        Set mlocs to list of text ()
-        Append (length of mod local flat plus 1) to mod local start
-        While mcur is at most length of mir and item mcur of mir is "REC_DEF"
-            Set rn to item (mcur plus 3) of mir
-            Append rn to mlocs
-            Append rn to mod local flat
-            Set fc to result of parse int str with (item (mcur plus 4) of mir)
-            Increase mcur by (5 plus fc multiplied by 2)
-        End while
-        While mcur is at most length of mir and item mcur of mir is "ENUM_DEF"
-            Set en to item (mcur plus 3) of mir
-            Append en to mlocs
-            Append en to mod local flat
-            Set vc to result of parse int str with (item (mcur plus 4) of mir)
-            Increase mcur by (5 plus vc)
-        End while
-        Repeat mdcnt times
-            Set dn to item (mcur plus 3) of mir
-            Append dn to mlocs
-            Append dn to mod local flat
-            Set pc to result of parse int str with (item (mcur plus 5) of mir)
-            Increase mcur by (6 plus pc multiplied by 2)
-            Set mcur to result of jump block with (mir, mcur)
-        End repeat
-        # Verify 0 top-level statements in imported module
-        If mcur plus 1 is at most length of mir and item mcur of mir is "BLK"
-            If item (mcur plus 1) of mir is not "0"
-                Say "FLOW_ERR:2004:1:1:Imported module cannot contain top-level imperative statements"
-                Halt
-            End if
-        End if
-        Append length of mlocs to mod local cnt
-        Set ei to 1
-        While ei is at most length of mexps
-            If result of find str with (mlocs, item ei of mexps) is 0
-                Say "FLOW_ERR:2003:" followed by item ei of mexp lns followed by ":" followed by item ei of mexp cls followed by ":Exported symbol is not defined in module"
-                Halt
-            End if
-            Increase ei by 1
-        End while
-        Increase mi by 1
-    End while
-    # Check circular imports
-    Set mi to 1
-    While mi is at most mod cnt
-        If result of mod check cycle with (mi, mi, ed src, ed dst, 0)
-            Say "FLOW_ERR:2005:1:1:Circular module import detected"
-            Halt
-        End if
-        Increase mi by 1
-    End while
-    # Rewrite each module and split REC_DEF / ENUM_DEF / DEF
-    Set mi to 1
-    While mi is at most mod cnt
-        Set mir to list of text ()
-        Set mbase to item mi of mod ir start
-        Set mlen to item mi of mod ir len
-        Set mki to 0
-        While mki is below mlen
-            Append item (mbase plus mki) of mod ir flat to mir
-            Increase mki by 1
-        End while
-        Set ual to list of text ()
-        Set utg to list of whole number ()
-        Set mcur to 4
-        While mcur is at most length of mir
-            Set mt to item mcur of mir
-            If mt is "MOD_USE"
-                Set upkg to item (mcur plus 3) of mir
-                Set ualias to item (mcur plus 4) of mir
-                Append ualias to ual
-                Append result of find str with (mod pkgs, upkg) to utg
-                Increase mcur by 5
-            Otherwise if mt is "MOD_EXP"
-                Increase mcur by 4
-            Otherwise
-                Break
-            End if
-        End while
-        Set mlocs to list of text ()
-        Set lbase to item mi of mod local start
-        Set lcnt to item mi of mod local cnt
-        Set li to 0
-        While li is below lcnt
-            Append item (lbase plus li) of mod local flat to mlocs
-            Increase li by 1
-        End while
-        Set rw to result of mod rewrite ir with (mir, "mod" followed by mi followed by " ", mlocs, ual, utg, exp owner, exp sym)
-        If length of rw is at least 1 and item 1 of rw is "ERR"
-            Say "FLOW_ERR:" followed by item 2 of rw followed by ":" followed by item 3 of rw followed by ":" followed by item 4 of rw followed by ":" followed by item 5 of rw
-            Halt
-        End if
-        Set rc to 1
-        While rc is at most length of rw and item rc of rw is "REC_DEF"
-            Set fc to result of parse int str with (item (rc plus 4) of rw)
-            Set rend to rc plus 4 plus fc multiplied by 2
-            While rc is at most rend
-                Append item rc of rw to all rec ir
-                Increase rc by 1
-            End while
-        End while
-        While rc is at most length of rw and item rc of rw is "ENUM_DEF"
-            Set vc to result of parse int str with (item (rc plus 4) of rw)
-            Set eend to rc plus 4 plus vc
-            While rc is at most eend
-                Append item rc of rw to all enum ir
-                Increase rc by 1
-            End while
-        End while
-        # Remaining up to trailing "BLK" "0" are DEFs
-        Set dlimit to length of rw minus 2
-        While rc is at most dlimit
-            Append item rc of rw to all def ir
-            Increase rc by 1
-        End while
-        Increase mi by 1
-    End while
-    # Rewrite main IR
-    Set main ual to list of text ()
-    Set main utg to list of whole number ()
-    Set mcur to 4
-    While mcur is at most length of parsed ir
-        Set mt to item mcur of parsed ir
-        If mt is "MOD_USE"
-            Set upkg to item (mcur plus 3) of parsed ir
-            Set tidx to result of find str with (mod pkgs, upkg)
-            If tidx is 0
-                Say "FLOW_ERR:2005:" followed by item (mcur plus 1) of parsed ir followed by ":" followed by item (mcur plus 2) of parsed ir followed by ":Unknown module package"
-                Halt
-            End if
-            Append item (mcur plus 4) of parsed ir to main ual
-            Append tidx to main utg
-            Increase mcur by 5
-        Otherwise if mt is "MOD_EXP"
-            Increase mcur by 4
-        Otherwise
-            Break
-        End if
-    End while
-    Set empty locs to list of text ()
-    Set main rw to result of mod rewrite ir with (parsed ir, "", empty locs, main ual, main utg, exp owner, exp sym)
-    If length of main rw is at least 1 and item 1 of main rw is "ERR"
-        Say "FLOW_ERR:" followed by item 2 of main rw followed by ":" followed by item 3 of main rw followed by ":" followed by item 4 of main rw followed by ":" followed by item 5 of main rw
-        Halt
-    End if
-    Set mc to 1
-    While mc is at most length of main rw and item mc of main rw is "REC_DEF"
-        Set fc to result of parse int str with (item (mc plus 4) of main rw)
-        Set rend to mc plus 4 plus fc multiplied by 2
-        While mc is at most rend
-            Append item mc of main rw to all rec ir
-            Increase mc by 1
-        End while
-    End while
-    While mc is at most length of main rw and item mc of main rw is "ENUM_DEF"
-        Set vc to result of parse int str with (item (mc plus 4) of main rw)
-        Set eend to mc plus 4 plus vc
-        While mc is at most eend
-            Append item mc of main rw to all enum ir
-            Increase mc by 1
-        End while
-    End while
-    Set combined ir to list of text ("OK", "0", "" followed by total dcnt)
-    Set ci to 1
-    While ci is at most length of all rec ir
-        Append item ci of all rec ir to combined ir
-        Increase ci by 1
-    End while
-    Set ci to 1
-    While ci is at most length of all enum ir
-        Append item ci of all enum ir to combined ir
-        Increase ci by 1
-    End while
-    Set ci to 1
-    While ci is at most length of all def ir
-        Append item ci of all def ir to combined ir
-        Increase ci by 1
-    End while
-    While mc is at most length of main rw
-        Append item mc of main rw to combined ir
-        Increase mc by 1
-    End while
-    Set parsed ir to combined ir
-End if
-
-If mode is "frontend"
-    Say "FLOW_IR_BEGIN"
-    Set k to 1
-    While k is at most length of parsed ir
-        Say item k of parsed ir
-        Increase k by 1
-    End while
-    Say "FLOW_IR_END"
-    Halt
-End if
-
-Set checked ir to result of analyze ir with (parsed ir)
-If item 1 of checked ir is "ERR"
-    Say "FLOW_ERR:" followed by item 2 of checked ir followed by ":" followed by item 3 of checked ir followed by ":" followed by item 4 of checked ir followed by ":" followed by item 5 of checked ir
-    Halt
-End if
-
-If mode is "check" or mode is "check-modules"
-    Say "FLOW_CHECK_OK"
-    Halt
-End if
-
-Run emit flowb with checked ir
 # Flow Frontend (Lexer + Parser) written in Flow
 # Tokenizes and parses Flow 0.1 + collections source into canonical preorder IR.
 # Reports syntax errors with Flow diagnostic codes F1001-F1004 and line:col locations.
@@ -3712,6 +3183,8 @@ Define builtin sig with nm as text returning list of text
         Return list of text ("1", "1", "1", "1", "1", "1", "1")
     Otherwise if nm is "call ptr6"
         Return list of text ("1", "1", "1", "1", "1", "1", "1", "1")
+    Otherwise if nm is "call sysv1"
+        Return list of text ("1", "1", "1")
     End if
     Return list of text ()
 End definition
@@ -6046,3 +5519,532 @@ Define emit flowb with ir as list of text
     End if
     Say "FLOWB_HEX_END"
 End definition
+# Flow Self-Hosted Compiler Driver written in Flow
+# Composed with compiler/frontend.flow, compiler/checker.flow, and compiler/compiler.flow into compiler/flowc.flow.
+# Protocol (stdin):
+#   line 1: mode ("frontend", "check", "compile", "check-modules", or "compile-modules")
+#   line 2: collections profile ("1" or "0")
+#   line 3: source line count (whole number)
+#   lines 4..: Flow source lines
+#   (for check-modules / compile-modules):
+#     module count M (whole number)
+#     repeated M times:
+#       package name (text)
+#       module source line count (whole number)
+#       module source lines
+
+Define mod mangle ty with t as text and local defs as list of text and pfx as text returning text
+    If length of t is at least 3 and byte 1 of t is 85 and byte 2 of t is 58
+        Set nm to result of ty slice with (t, 3, length of t)
+        If result of find str with (local defs, nm) is not 0
+            Return "U:" followed by pfx followed by nm
+        End if
+        Return t
+    End if
+    If length of t is at least 3 and byte 1 of t is 76 and byte 2 of t is 58
+        Return "L:" followed by result of mod mangle ty with (result of ty slice with (t, 3, length of t), local defs, pfx)
+    End if
+    If length of t is at least 5 and byte 1 of t is 77 and byte 2 of t is 58
+        Set rk to result of mod mangle ty with (result of ty map key with (t), local defs, pfx)
+        Set rv to result of mod mangle ty with (result of ty map val with (t), local defs, pfx)
+        Return "M:" followed by rk followed by "|" followed by rv
+    End if
+    Return t
+End definition
+
+Define mod check cycle with cur idx as whole number and target idx as whole number and ed src as list of whole number and ed dst as list of whole number and depth as whole number returning boolean
+    If depth is greater than 64
+        Return true
+    End if
+    Set ei to 1
+    While ei is at most length of ed src
+        If item ei of ed src is cur idx
+            Set nxt to item ei of ed dst
+            If nxt is target idx
+                Return true
+            End if
+            If result of mod check cycle with (nxt, target idx, ed src, ed dst, depth plus 1)
+                Return true
+            End if
+        End if
+        Increase ei by 1
+    End while
+    Return false
+End definition
+
+Define mod rewrite ir with ir as list of text and pfx as text and local defs as list of text and use aliases as list of text and use targets as list of whole number and exp owner as list of whole number and exp sym as list of text returning list of text
+    # Rewrites a parsed module or main IR (starting at item 4, skipping MOD_USE/MOD_EXP):
+    # - Mangles local REC_DEF, ENUM_DEF, DEF, E_CALL, S_RUN, E_REC_NEW, E_CHOICE, and "U:..." types with pfx (if non-empty)
+    # - Lowers E_QCALL / S_QRUN using use aliases -> use targets and verifies export in exp owner/exp sym
+    Set out to list of text ()
+    Set cur to 4
+    Set total to length of ir
+    While cur is at most total
+        Set tag to item cur of ir
+        If tag is "MOD_USE"
+            Increase cur by 5
+        Otherwise if tag is "MOD_EXP"
+            Increase cur by 4
+        Otherwise if tag is "REC_DEF"
+            Append "REC_DEF" to out
+            Append item (cur plus 1) of ir to out
+            Append item (cur plus 2) of ir to out
+            Set rnm to item (cur plus 3) of ir
+            If length of pfx is greater than 0
+                Set rnm to pfx followed by rnm
+            End if
+            Append rnm to out
+            Set fcnt to result of parse int str with (item (cur plus 4) of ir)
+            Append item (cur plus 4) of ir to out
+            Increase cur by 5
+            Repeat fcnt times
+                Append item cur of ir to out
+                Append result of mod mangle ty with (item (cur plus 1) of ir, local defs, pfx) to out
+                Increase cur by 2
+            End repeat
+        Otherwise if tag is "ENUM_DEF"
+            Append "ENUM_DEF" to out
+            Append item (cur plus 1) of ir to out
+            Append item (cur plus 2) of ir to out
+            Set enm to item (cur plus 3) of ir
+            If length of pfx is greater than 0
+                Set enm to pfx followed by enm
+            End if
+            Append enm to out
+            Set vcnt to result of parse int str with (item (cur plus 4) of ir)
+            Append item (cur plus 4) of ir to out
+            Increase cur by 5
+            Repeat vcnt times
+                Append item cur of ir to out
+                Increase cur by 1
+            End repeat
+        Otherwise if tag is "DEF"
+            Append "DEF" to out
+            Append item (cur plus 1) of ir to out
+            Append item (cur plus 2) of ir to out
+            Set dnm to item (cur plus 3) of ir
+            If length of pfx is greater than 0
+                Set dnm to pfx followed by dnm
+            End if
+            Append dnm to out
+            Append result of mod mangle ty with (item (cur plus 4) of ir, local defs, pfx) to out
+            Set pcnt to result of parse int str with (item (cur plus 5) of ir)
+            Append item (cur plus 5) of ir to out
+            Increase cur by 6
+            Repeat pcnt times
+                Append item cur of ir to out
+                Append result of mod mangle ty with (item (cur plus 1) of ir, local defs, pfx) to out
+                Increase cur by 2
+            End repeat
+        Otherwise if tag is "E_QCALL" or tag is "S_QRUN"
+            Set qln to item (cur plus 1) of ir
+            Set qcl to item (cur plus 2) of ir
+            Set qal to item (cur plus 3) of ir
+            Set qnm to item (cur plus 4) of ir
+            Set qac to item (cur plus 5) of ir
+            Set aidx to result of find str with (use aliases, qal)
+            If aidx is 0
+                Return result of build err with ("2003", qln, qcl, "Unknown module alias")
+            End if
+            Set tidx to item aidx of use targets
+            Set was exp to false
+            Set ei to 1
+            While ei is at most length of exp owner
+                If item ei of exp owner is tidx and item ei of exp sym is qnm
+                    Set was exp to true
+                    Break
+                End if
+                Increase ei by 1
+            End while
+            If not was exp
+                Return result of build err with ("2005", qln, qcl, "Symbol is not exported by module")
+            End if
+            If tag is "E_QCALL"
+                Append "E_CALL" to out
+            Otherwise
+                Append "S_RUN" to out
+            End if
+            Append qln to out
+            Append qcl to out
+            Append ("mod" followed by tidx followed by " " followed by qnm) to out
+            Append qac to out
+            Increase cur by 6
+        Otherwise if tag is "E_CALL" or tag is "S_RUN"
+            Append tag to out
+            Append item (cur plus 1) of ir to out
+            Append item (cur plus 2) of ir to out
+            Set cnm to item (cur plus 3) of ir
+            If length of pfx is greater than 0 and result of find str with (local defs, cnm) is not 0
+                Set cnm to pfx followed by cnm
+            End if
+            Append cnm to out
+            Append item (cur plus 4) of ir to out
+            Increase cur by 5
+        Otherwise if tag is "E_REC_NEW"
+            Append tag to out
+            Append item (cur plus 1) of ir to out
+            Append item (cur plus 2) of ir to out
+            Set rnm to item (cur plus 3) of ir
+            If length of pfx is greater than 0 and result of find str with (local defs, rnm) is not 0
+                Set rnm to pfx followed by rnm
+            End if
+            Append rnm to out
+            Append item (cur plus 4) of ir to out
+            Increase cur by 5
+        Otherwise if tag is "E_CHOICE"
+            Append tag to out
+            Append item (cur plus 1) of ir to out
+            Append item (cur plus 2) of ir to out
+            Set cnm to item (cur plus 3) of ir
+            If length of pfx is greater than 0 and result of find str with (local defs, cnm) is not 0
+                Set cnm to pfx followed by cnm
+            End if
+            Append cnm to out
+            Append item (cur plus 4) of ir to out
+            Increase cur by 5
+        Otherwise if tag is "S_SET"
+            Append tag to out
+            Append item (cur plus 1) of ir to out
+            Append item (cur plus 2) of ir to out
+            Append item (cur plus 3) of ir to out
+            Append result of mod mangle ty with (item (cur plus 4) of ir, local defs, pfx) to out
+            Increase cur by 5
+        Otherwise if tag is "S_ASK"
+            Append tag to out
+            Append item (cur plus 1) of ir to out
+            Append item (cur plus 2) of ir to out
+            Append item (cur plus 3) of ir to out
+            Append item (cur plus 4) of ir to out
+            Append item (cur plus 5) of ir to out
+            Append result of mod mangle ty with (item (cur plus 6) of ir, local defs, pfx) to out
+            Increase cur by 7
+        Otherwise if tag is "E_LIST"
+            Append tag to out
+            Append item (cur plus 1) of ir to out
+            Append item (cur plus 2) of ir to out
+            Append result of mod mangle ty with (item (cur plus 3) of ir, local defs, pfx) to out
+            Append item (cur plus 4) of ir to out
+            Increase cur by 5
+        Otherwise if tag is "E_MAP"
+            Append tag to out
+            Append item (cur plus 1) of ir to out
+            Append item (cur plus 2) of ir to out
+            Append result of mod mangle ty with (item (cur plus 3) of ir, local defs, pfx) to out
+            Append result of mod mangle ty with (item (cur plus 4) of ir, local defs, pfx) to out
+            Append item (cur plus 5) of ir to out
+            Increase cur by 6
+        Otherwise
+            Append tag to out
+            Increase cur by 1
+        End if
+    End while
+    Return out
+End definition
+
+Ask "" and save the answer as mode as text
+Ask "" and save the answer as coll str as text
+Ask "" and save the answer as line cnt as whole number
+Set coll to coll str is "1"
+Set src lines to list of text ()
+Repeat line cnt times
+    Ask "" and save the answer as src line as text
+    Append src line to src lines
+End repeat
+
+Set parsed ir to result of parse src with (src lines, coll)
+If item 1 of parsed ir is "ERR"
+    Say "FLOW_ERR:" followed by item 2 of parsed ir followed by ":" followed by item 3 of parsed ir followed by ":" followed by item 4 of parsed ir followed by ":" followed by item 5 of parsed ir
+    Halt
+End if
+
+If mode is "compile-modules" or mode is "check-modules"
+    Ask "" and save the answer as mod cnt as whole number
+    Set mod pkgs to list of text ()
+    Set mod ir flat to list of text ()
+    Set mod ir start to list of whole number ()
+    Set mod ir len to list of whole number ()
+    Set mod dcnts to list of whole number ()
+    Set exp owner to list of whole number ()
+    Set exp sym to list of text ()
+    Set ed src to list of whole number ()
+    Set ed dst to list of whole number ()
+    Set mi to 1
+    While mi is at most mod cnt
+        Ask "" and save the answer as mpkg as text
+        Ask "" and save the answer as mlcnt as whole number
+        Set mlines to list of text ()
+        Repeat mlcnt times
+            Ask "" and save the answer as ml as text
+            Append ml to mlines
+        End repeat
+        Set mir to result of parse src with (mlines, coll)
+        If item 1 of mir is "ERR"
+            Say "FLOW_ERR:" followed by item 2 of mir followed by ":" followed by item 3 of mir followed by ":" followed by item 4 of mir followed by ":" followed by item 5 of mir
+            Halt
+        End if
+        Append mpkg to mod pkgs
+        Append (length of mod ir flat plus 1) to mod ir start
+        Append length of mir to mod ir len
+        Set mki to 1
+        While mki is at most length of mir
+            Append item mki of mir to mod ir flat
+            Increase mki by 1
+        End while
+        Append result of parse int str with (item 3 of mir) to mod dcnts
+        Increase mi by 1
+    End while
+    # Collect exports & local defs & verify 0 top-level statements per imported module
+    Set all rec ir to list of text ()
+    Set all enum ir to list of text ()
+    Set all def ir to list of text ()
+    Set total dcnt to result of parse int str with (item 3 of parsed ir)
+    Set mod local flat to list of text ()
+    Set mod local start to list of whole number ()
+    Set mod local cnt to list of whole number ()
+    Set mi to 1
+    While mi is at most mod cnt
+        Set mir to list of text ()
+        Set mbase to item mi of mod ir start
+        Set mlen to item mi of mod ir len
+        Set mki to 0
+        While mki is below mlen
+            Append item (mbase plus mki) of mod ir flat to mir
+            Increase mki by 1
+        End while
+        Set mdcnt to item mi of mod dcnts
+        Increase total dcnt by mdcnt
+        Set mcur to 4
+        Set mexps to list of text ()
+        Set mexp lns to list of text ()
+        Set mexp cls to list of text ()
+        While mcur is at most length of mir
+            Set mt to item mcur of mir
+            If mt is "MOD_USE"
+                Set upkg to item (mcur plus 3) of mir
+                Set tidx to result of find str with (mod pkgs, upkg)
+                If tidx is 0
+                    Say "FLOW_ERR:2005:" followed by item (mcur plus 1) of mir followed by ":" followed by item (mcur plus 2) of mir followed by ":Unknown module package"
+                    Halt
+                End if
+                Append mi to ed src
+                Append tidx to ed dst
+                Increase mcur by 5
+            Otherwise if mt is "MOD_EXP"
+                Append item (mcur plus 1) of mir to mexp lns
+                Append item (mcur plus 2) of mir to mexp cls
+                Append item (mcur plus 3) of mir to mexps
+                Append mi to exp owner
+                Append item (mcur plus 3) of mir to exp sym
+                Increase mcur by 4
+            Otherwise
+                Break
+            End if
+        End while
+        Set mlocs to list of text ()
+        Append (length of mod local flat plus 1) to mod local start
+        While mcur is at most length of mir and item mcur of mir is "REC_DEF"
+            Set rn to item (mcur plus 3) of mir
+            Append rn to mlocs
+            Append rn to mod local flat
+            Set fc to result of parse int str with (item (mcur plus 4) of mir)
+            Increase mcur by (5 plus fc multiplied by 2)
+        End while
+        While mcur is at most length of mir and item mcur of mir is "ENUM_DEF"
+            Set en to item (mcur plus 3) of mir
+            Append en to mlocs
+            Append en to mod local flat
+            Set vc to result of parse int str with (item (mcur plus 4) of mir)
+            Increase mcur by (5 plus vc)
+        End while
+        Repeat mdcnt times
+            Set dn to item (mcur plus 3) of mir
+            Append dn to mlocs
+            Append dn to mod local flat
+            Set pc to result of parse int str with (item (mcur plus 5) of mir)
+            Increase mcur by (6 plus pc multiplied by 2)
+            Set mcur to result of jump block with (mir, mcur)
+        End repeat
+        # Verify 0 top-level statements in imported module
+        If mcur plus 1 is at most length of mir and item mcur of mir is "BLK"
+            If item (mcur plus 1) of mir is not "0"
+                Say "FLOW_ERR:2004:1:1:Imported module cannot contain top-level imperative statements"
+                Halt
+            End if
+        End if
+        Append length of mlocs to mod local cnt
+        Set ei to 1
+        While ei is at most length of mexps
+            If result of find str with (mlocs, item ei of mexps) is 0
+                Say "FLOW_ERR:2003:" followed by item ei of mexp lns followed by ":" followed by item ei of mexp cls followed by ":Exported symbol is not defined in module"
+                Halt
+            End if
+            Increase ei by 1
+        End while
+        Increase mi by 1
+    End while
+    # Check circular imports
+    Set mi to 1
+    While mi is at most mod cnt
+        If result of mod check cycle with (mi, mi, ed src, ed dst, 0)
+            Say "FLOW_ERR:2005:1:1:Circular module import detected"
+            Halt
+        End if
+        Increase mi by 1
+    End while
+    # Rewrite each module and split REC_DEF / ENUM_DEF / DEF
+    Set mi to 1
+    While mi is at most mod cnt
+        Set mir to list of text ()
+        Set mbase to item mi of mod ir start
+        Set mlen to item mi of mod ir len
+        Set mki to 0
+        While mki is below mlen
+            Append item (mbase plus mki) of mod ir flat to mir
+            Increase mki by 1
+        End while
+        Set ual to list of text ()
+        Set utg to list of whole number ()
+        Set mcur to 4
+        While mcur is at most length of mir
+            Set mt to item mcur of mir
+            If mt is "MOD_USE"
+                Set upkg to item (mcur plus 3) of mir
+                Set ualias to item (mcur plus 4) of mir
+                Append ualias to ual
+                Append result of find str with (mod pkgs, upkg) to utg
+                Increase mcur by 5
+            Otherwise if mt is "MOD_EXP"
+                Increase mcur by 4
+            Otherwise
+                Break
+            End if
+        End while
+        Set mlocs to list of text ()
+        Set lbase to item mi of mod local start
+        Set lcnt to item mi of mod local cnt
+        Set li to 0
+        While li is below lcnt
+            Append item (lbase plus li) of mod local flat to mlocs
+            Increase li by 1
+        End while
+        Set rw to result of mod rewrite ir with (mir, "mod" followed by mi followed by " ", mlocs, ual, utg, exp owner, exp sym)
+        If length of rw is at least 1 and item 1 of rw is "ERR"
+            Say "FLOW_ERR:" followed by item 2 of rw followed by ":" followed by item 3 of rw followed by ":" followed by item 4 of rw followed by ":" followed by item 5 of rw
+            Halt
+        End if
+        Set rc to 1
+        While rc is at most length of rw and item rc of rw is "REC_DEF"
+            Set fc to result of parse int str with (item (rc plus 4) of rw)
+            Set rend to rc plus 4 plus fc multiplied by 2
+            While rc is at most rend
+                Append item rc of rw to all rec ir
+                Increase rc by 1
+            End while
+        End while
+        While rc is at most length of rw and item rc of rw is "ENUM_DEF"
+            Set vc to result of parse int str with (item (rc plus 4) of rw)
+            Set eend to rc plus 4 plus vc
+            While rc is at most eend
+                Append item rc of rw to all enum ir
+                Increase rc by 1
+            End while
+        End while
+        # Remaining up to trailing "BLK" "0" are DEFs
+        Set dlimit to length of rw minus 2
+        While rc is at most dlimit
+            Append item rc of rw to all def ir
+            Increase rc by 1
+        End while
+        Increase mi by 1
+    End while
+    # Rewrite main IR
+    Set main ual to list of text ()
+    Set main utg to list of whole number ()
+    Set mcur to 4
+    While mcur is at most length of parsed ir
+        Set mt to item mcur of parsed ir
+        If mt is "MOD_USE"
+            Set upkg to item (mcur plus 3) of parsed ir
+            Set tidx to result of find str with (mod pkgs, upkg)
+            If tidx is 0
+                Say "FLOW_ERR:2005:" followed by item (mcur plus 1) of parsed ir followed by ":" followed by item (mcur plus 2) of parsed ir followed by ":Unknown module package"
+                Halt
+            End if
+            Append item (mcur plus 4) of parsed ir to main ual
+            Append tidx to main utg
+            Increase mcur by 5
+        Otherwise if mt is "MOD_EXP"
+            Increase mcur by 4
+        Otherwise
+            Break
+        End if
+    End while
+    Set empty locs to list of text ()
+    Set main rw to result of mod rewrite ir with (parsed ir, "", empty locs, main ual, main utg, exp owner, exp sym)
+    If length of main rw is at least 1 and item 1 of main rw is "ERR"
+        Say "FLOW_ERR:" followed by item 2 of main rw followed by ":" followed by item 3 of main rw followed by ":" followed by item 4 of main rw followed by ":" followed by item 5 of main rw
+        Halt
+    End if
+    Set mc to 1
+    While mc is at most length of main rw and item mc of main rw is "REC_DEF"
+        Set fc to result of parse int str with (item (mc plus 4) of main rw)
+        Set rend to mc plus 4 plus fc multiplied by 2
+        While mc is at most rend
+            Append item mc of main rw to all rec ir
+            Increase mc by 1
+        End while
+    End while
+    While mc is at most length of main rw and item mc of main rw is "ENUM_DEF"
+        Set vc to result of parse int str with (item (mc plus 4) of main rw)
+        Set eend to mc plus 4 plus vc
+        While mc is at most eend
+            Append item mc of main rw to all enum ir
+            Increase mc by 1
+        End while
+    End while
+    Set combined ir to list of text ("OK", "0", "" followed by total dcnt)
+    Set ci to 1
+    While ci is at most length of all rec ir
+        Append item ci of all rec ir to combined ir
+        Increase ci by 1
+    End while
+    Set ci to 1
+    While ci is at most length of all enum ir
+        Append item ci of all enum ir to combined ir
+        Increase ci by 1
+    End while
+    Set ci to 1
+    While ci is at most length of all def ir
+        Append item ci of all def ir to combined ir
+        Increase ci by 1
+    End while
+    While mc is at most length of main rw
+        Append item mc of main rw to combined ir
+        Increase mc by 1
+    End while
+    Set parsed ir to combined ir
+End if
+
+If mode is "frontend"
+    Say "FLOW_IR_BEGIN"
+    Set k to 1
+    While k is at most length of parsed ir
+        Say item k of parsed ir
+        Increase k by 1
+    End while
+    Say "FLOW_IR_END"
+    Halt
+End if
+
+Set checked ir to result of analyze ir with (parsed ir)
+If item 1 of checked ir is "ERR"
+    Say "FLOW_ERR:" followed by item 2 of checked ir followed by ":" followed by item 3 of checked ir followed by ":" followed by item 4 of checked ir followed by ":" followed by item 5 of checked ir
+    Halt
+End if
+
+If mode is "check" or mode is "check-modules"
+    Say "FLOW_CHECK_OK"
+    Halt
+End if
+
+Run emit flowb with checked ir

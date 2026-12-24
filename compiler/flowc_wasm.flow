@@ -1,40 +1,3 @@
-# Flow Self-Hosted Pure-Flow WebAssembly Compiler Driver written in Flow
-# Composed with compiler/frontend.flow, compiler/checker.flow, and compiler/wasm_emitter.flow
-# into compiler/flowc_wasm.flow.
-# Protocol (stdin):
-#   line 1: mode ("wasm")
-#   line 2: collections profile ("1" or "0")
-#   line 3: source line count (whole number)
-#   lines 4..: Flow source lines
-
-Ask "" and save the answer as mode as text
-Ask "" and save the answer as coll str as text
-Ask "" and save the answer as line cnt as whole number
-Set coll to coll str is "1"
-Set src lines to list of text ()
-Repeat line cnt times
-    Ask "" and save the answer as src line as text
-    Append src line to src lines
-End repeat
-
-Set parsed ir to result of parse src with (src lines, coll)
-If item 1 of parsed ir is "ERR"
-    Say "FLOW_ERR:" followed by item 2 of parsed ir followed by ":" followed by item 3 of parsed ir followed by ":" followed by item 4 of parsed ir followed by ":" followed by item 5 of parsed ir
-    Halt
-End if
-
-Set checked ir to result of analyze ir with (parsed ir)
-If item 1 of checked ir is "ERR"
-    Say "FLOW_ERR:" followed by item 2 of checked ir followed by ":" followed by item 3 of checked ir followed by ":" followed by item 4 of checked ir followed by ":" followed by item 5 of checked ir
-    Halt
-End if
-
-If mode is not "wasm"
-    Say "FLOW_ERR:4001:1:1:Expected wasm mode"
-    Halt
-End if
-
-Run emit wasm with checked ir, 1000000
 # Flow Frontend (Lexer + Parser) written in Flow
 # Tokenizes and parses Flow 0.1 + collections source into canonical preorder IR.
 # Reports syntax errors with Flow diagnostic codes F1001-F1004 and line:col locations.
@@ -3220,6 +3183,8 @@ Define builtin sig with nm as text returning list of text
         Return list of text ("1", "1", "1", "1", "1", "1", "1")
     Otherwise if nm is "call ptr6"
         Return list of text ("1", "1", "1", "1", "1", "1", "1", "1")
+    Otherwise if nm is "call sysv1"
+        Return list of text ("1", "1", "1")
     End if
     Return list of text ()
 End definition
@@ -6212,3 +6177,40 @@ End definition
 Define parse int str with s as text returning whole number
     Return result of wm parse int with (s)
 End definition
+# Flow Self-Hosted Pure-Flow WebAssembly Compiler Driver written in Flow
+# Composed with compiler/frontend.flow, compiler/checker.flow, and compiler/wasm_emitter.flow
+# into compiler/flowc_wasm.flow.
+# Protocol (stdin):
+#   line 1: mode ("wasm")
+#   line 2: collections profile ("1" or "0")
+#   line 3: source line count (whole number)
+#   lines 4..: Flow source lines
+
+Ask "" and save the answer as mode as text
+Ask "" and save the answer as coll str as text
+Ask "" and save the answer as line cnt as whole number
+Set coll to coll str is "1"
+Set src lines to list of text ()
+Repeat line cnt times
+    Ask "" and save the answer as src line as text
+    Append src line to src lines
+End repeat
+
+Set parsed ir to result of parse src with (src lines, coll)
+If item 1 of parsed ir is "ERR"
+    Say "FLOW_ERR:" followed by item 2 of parsed ir followed by ":" followed by item 3 of parsed ir followed by ":" followed by item 4 of parsed ir followed by ":" followed by item 5 of parsed ir
+    Halt
+End if
+
+Set checked ir to result of analyze ir with (parsed ir)
+If item 1 of checked ir is "ERR"
+    Say "FLOW_ERR:" followed by item 2 of checked ir followed by ":" followed by item 3 of checked ir followed by ":" followed by item 4 of checked ir followed by ":" followed by item 5 of checked ir
+    Halt
+End if
+
+If mode is not "wasm"
+    Say "FLOW_ERR:4001:1:1:Expected wasm mode"
+    Halt
+End if
+
+Run emit wasm with checked ir, 1000000

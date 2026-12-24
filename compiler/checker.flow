@@ -138,6 +138,8 @@ Define builtin sig with nm as text returning list of text
         Return list of text ("1", "1", "1", "1", "1", "1", "1")
     Otherwise if nm is "call ptr6"
         Return list of text ("1", "1", "1", "1", "1", "1", "1", "1")
+    Otherwise if nm is "call sysv1"
+        Return list of text ("1", "1", "1")
     End if
     Return list of text ()
 End definition

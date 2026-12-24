@@ -1492,6 +1492,66 @@ Define emit native x64 with ir as list of text
                 # [rsp+8]=off, [rsp]=val -> mov byte [r14+off], al
                 Append "488b4c2408488b04244188040e" to chunks
                 Increase code len by 13
+            Otherwise if vs is "band"
+                Append "488b44240848230424" to chunks
+                Increase code len by 9
+            Otherwise if vs is "bor"
+                Append "488b442408480b0424" to chunks
+                Increase code len by 9
+            Otherwise if vs is "bxor"
+                Append "488b44240848330424" to chunks
+                Increase code len by 9
+            Otherwise if vs is "bnot"
+                Append "488b042448f7d0" to chunks
+                Increase code len by 7
+            Otherwise if vs is "bshl"
+                Append "488b442408488b0c2448d3e0" to chunks
+                Increase code len by 12
+            Otherwise if vs is "bshr"
+                Append "488b442408488b0c2448d3e8" to chunks
+                Increase code len by 12
+            Otherwise if vs is "bmod"
+                Append "488b442408488b0c24489948f7f94889d0" to chunks
+                Increase code len by 17
+            Otherwise if vs is "mem read u8"
+                Append "488b0c240fb601" to chunks
+                Increase code len by 7
+            Otherwise if vs is "mem read u16"
+                Append "488b0c240fb701" to chunks
+                Increase code len by 7
+            Otherwise if vs is "mem read u32"
+                Append "488b0c248b01" to chunks
+                Increase code len by 6
+            Otherwise if vs is "mem read u64"
+                Append "488b0c24488b01" to chunks
+                Increase code len by 7
+            Otherwise if vs is "mem write u8"
+                Append "488b4c2408488b04248801" to chunks
+                Increase code len by 11
+            Otherwise if vs is "mem write u16"
+                Append "488b4c2408488b0424668901" to chunks
+                Increase code len by 12
+            Otherwise if vs is "mem write u32"
+                Append "488b4c2408488b04248901" to chunks
+                Increase code len by 11
+            Otherwise if vs is "mem write u64"
+                Append "488b4c2408488b0424488901" to chunks
+                Increase code len by 12
+            Otherwise if vs is "bss addr"
+                Append "498d8600501100" to chunks
+                Increase code len by 7
+            Otherwise if vs is "cpu has rdrand"
+                Append "53b80100000031c90fa25bc1e91e83e10189c8" to chunks
+                Increase code len by 19
+            Otherwise if vs is "cpu has rdseed"
+                Append "5331c031c90fa283f807720bb80700000031c90fa2eb0231db89d85bc1e81283e001" to chunks
+                Increase code len by 34
+            Otherwise if vs is "cpu rdrand64"
+                Append "53b80100000031c90fa25bf7c100000040740fb910000000480fc7f07206ffc975f631c0" to chunks
+                Increase code len by 36
+            Otherwise if vs is "cpu rdseed64"
+                Append "5331c031c90fa283f807720bb80700000031c90fa2eb0231db89d85ba900000400740fb910000000480fc7f87206ffc975f631c0" to chunks
+                Increase code len by 52
             Otherwise
                 Append "e8" to chunks
                 Append "00000000" to chunks
@@ -1727,7 +1787,7 @@ Define emit native x64 with ir as list of text
 
     Set sz hex to result of nx hex i64 with (total size)
     Set bss va hex to result of nx hex i64 with (bss vaddr)
-    Set bss mem hex to result of nx hex i64 with (1134592)
+    Set bss mem hex to result of nx hex i64 with (5328896)
     Set z8 to "0000000000000000"
     Set z16 to z8 followed by z8
     Set z32 to z16 followed by z16
