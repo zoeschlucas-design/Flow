@@ -862,6 +862,33 @@ Define emit native bare with ir as list of text and mode as text
             Otherwise if s1 is "cpu rdseed64"
                 Append "5331c031c90fa283f807720bb80700000031c90fa2eb0231db89d85ba900000400740fb910000000480fc7f87206ffc975f631c0" to chunks
                 Increase code len by 52
+            Otherwise if s1 is "cpu lgdt"
+                Append "580f011066b810008ed88ec08ed06a08488d05030000005048cb" to chunks
+                Increase code len by 26
+            Otherwise if s1 is "cpu lidt"
+                Append "580f0118" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "cpu read cr0"
+                Append "0f20c0" to chunks
+                Increase code len by 3
+            Otherwise if s1 is "cpu read cr2"
+                Append "0f20d0" to chunks
+                Increase code len by 3
+            Otherwise if s1 is "cpu read cr3"
+                Append "0f20d8" to chunks
+                Increase code len by 3
+            Otherwise if s1 is "cpu write cr3"
+                Append "580f22d8" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "cpu read cr4"
+                Append "0f20e0" to chunks
+                Increase code len by 3
+            Otherwise if s1 is "cpu invlpg"
+                Append "580f0138" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "cpu isr stub"
+                Append "488d0502000000eb0248cf" to chunks
+                Increase code len by 11
             # Bitwise & remainder intrinsics
             Otherwise if s1 is "band"
                 Append "59584821c8" to chunks
