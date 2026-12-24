@@ -3132,6 +3132,94 @@ Define builtin sig with nm as text returning list of text
         Return list of text ("1", "3", "3")
     Otherwise if nm is "task join"
         Return list of text ("3", "1", "1")
+    Otherwise if nm is "mem read u8"
+        Return list of text ("1", "1")
+    Otherwise if nm is "mem read u16"
+        Return list of text ("1", "1")
+    Otherwise if nm is "mem read u32"
+        Return list of text ("1", "1")
+    Otherwise if nm is "mem read u64"
+        Return list of text ("1", "1")
+    Otherwise if nm is "mem write u8"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "mem write u16"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "mem write u32"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "mem write u64"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "port inb"
+        Return list of text ("1", "1")
+    Otherwise if nm is "port inw"
+        Return list of text ("1", "1")
+    Otherwise if nm is "port inl"
+        Return list of text ("1", "1")
+    Otherwise if nm is "port outb"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "port outw"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "port outl"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "cpu cli"
+        Return list of text ("0")
+    Otherwise if nm is "cpu sti"
+        Return list of text ("0")
+    Otherwise if nm is "cpu hlt"
+        Return list of text ("0")
+    Otherwise if nm is "cpu pause"
+        Return list of text ("0")
+    Otherwise if nm is "cpu rdtsc"
+        Return list of text ("1")
+    Otherwise if nm is "cpu cpuid eax"
+        Return list of text ("1", "1")
+    Otherwise if nm is "cpu cpuid ebx"
+        Return list of text ("1", "1")
+    Otherwise if nm is "cpu cpuid ecx"
+        Return list of text ("1", "1")
+    Otherwise if nm is "cpu cpuid edx"
+        Return list of text ("1", "1")
+    Otherwise if nm is "cpu has rdrand"
+        Return list of text ("1")
+    Otherwise if nm is "cpu has rdseed"
+        Return list of text ("1")
+    Otherwise if nm is "cpu rdrand64"
+        Return list of text ("1")
+    Otherwise if nm is "cpu rdseed64"
+        Return list of text ("1")
+    Otherwise if nm is "band"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "bor"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "bxor"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "bnot"
+        Return list of text ("1", "1")
+    Otherwise if nm is "bshl"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "bshr"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "bmod"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "str addr"
+        Return list of text ("1", "3")
+    Otherwise if nm is "bss addr"
+        Return list of text ("1")
+    Otherwise if nm is "image base"
+        Return list of text ("1")
+    Otherwise if nm is "call ptr0"
+        Return list of text ("1", "1")
+    Otherwise if nm is "call ptr1"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "call ptr2"
+        Return list of text ("1", "1", "1", "1")
+    Otherwise if nm is "call ptr3"
+        Return list of text ("1", "1", "1", "1", "1")
+    Otherwise if nm is "call ptr4"
+        Return list of text ("1", "1", "1", "1", "1", "1")
+    Otherwise if nm is "call ptr5"
+        Return list of text ("1", "1", "1", "1", "1", "1", "1")
+    Otherwise if nm is "call ptr6"
+        Return list of text ("1", "1", "1", "1", "1", "1", "1", "1")
     End if
     Return list of text ()
 End definition

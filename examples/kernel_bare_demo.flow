@@ -1,0 +1,67 @@
+# Pure-Flow Freestanding x86-64 ELF64 Kernel Demo (KERNEL.ELF)
+# Compiled directly by compiler/flowc_bare.flow (bare-elf64) at 0x00200000 with zero OS syscalls.
+# Demonstrates: SysV AMD64 kernel_main(boot_info), COM1 serial port I/O, linear framebuffer MMIO
+# pixel writes, bitwise RGBA packing, CPUID/RDTSC/RDRAND64/RDSEED64, and CPU halt.
+
+Define k com1 putc with ch as whole number
+    Set tries to 0
+    While tries is below 100000
+        Set lsr to result of port inb with (1021)
+        If result of band with (lsr, 32) is not 0
+            Break
+        End if
+        Run cpu pause
+        Increase tries by 1
+    End while
+    Run port outb with 1016, ch
+End definition
+
+Define k com1 puts with msg as text
+    Set n to length of msg
+    Set i to 1
+    While i is at most n
+        Run k com1 putc with byte i of msg
+        Increase i by 1
+    End while
+    Run k com1 putc with 13
+    Run k com1 putc with 10
+End definition
+
+Define pack bgra with r as whole number and g as whole number and b as whole number returning whole number
+    Set rpart to result of bshl with (r, 16)
+    Set gpart to result of bshl with (g, 8)
+    Return result of bor with (result of bor with (rpart, gpart), b)
+End definition
+
+Define kernel main with boot info as whole number
+    Run k com1 puts with "[FLOW-BARE-KERNEL] PURE_FLOW_ELF64_OK"
+
+    # Read framebuffer base from FlowBootInfo (if non-zero) and plot a cyan accent bar
+    If boot info is not 0
+        Set fb base to result of mem read u64 with (boot info plus 16)
+        If fb base is not 0
+            Set cyan to result of pack bgra with (56, 189, 248)
+            Set x to 0
+            While x is below 64
+                Run mem write u32 with (fb base plus x multiplied by 4), cyan
+                Increase x by 1
+            End while
+        End if
+    End if
+
+    # Query hardware entropy & CPUID leaf 0
+    Set max leaf to result of cpu cpuid eax with (0)
+    Set ent1 to result of cpu rdrand64
+    Set ent2 to result of cpu rdseed64
+    Set bss to result of bss addr
+    Run mem write u64 with bss, (result of bxor with (ent1, ent2))
+    Run mem write u64 with (bss plus 8), max leaf
+
+    # Halt cleanly with interrupts disabled
+    Run cpu cli
+    While true
+        Run cpu hlt
+    End while
+End definition
+
+Set unused to 0

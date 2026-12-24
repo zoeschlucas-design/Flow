@@ -16,7 +16,7 @@ cd "$root"
 out="$root/build"
 seed="$root/bootstrap/linux-x86_64/flowc_native"
 
-FLOWC_FLOWB_SIZE=358788
+FLOWC_FLOWB_SIZE=363610
 FLOWVM_FLOWB_SIZE=275557
 
 fail() { echo "build-and-test.sh: FAIL: $*" >&2; exit 1; }
@@ -311,5 +311,57 @@ EOF
 fi
 note "PASS step 5: $wasm_passed/$wasm_total WebAssembly modules emitted by pure-Flow compiler; $web_note"
 
+# ---------------------------------------- Step 6: Freestanding bare-metal & UEFI x86-64
+note "Step 6: freestanding bare-metal ELF64 & UEFI PE32+ compiler (flowc_bare, zero Rust / zero C)"
+compile_native "$out/flowc_native_s2" native-x64 "$root/compiler/flowc_bare.flow" "$out/bin/flowc_bare" FLOW_ELF_HEX
+chmod +x "$out/bin/flowc_bare"
+note "  built build/bin/flowc_bare ($(bytes "$out/bin/flowc_bare") bytes)"
+
+compile_native "$out/bin/flowc_bare" uefi-pe64 "$root/examples/uefi_hello_bare.flow" "$out/BOOTX64.EFI" FLOW_UEFI_HEX
+compile_native "$out/bin/flowc_bare" bare-elf64 "$root/examples/kernel_bare_demo.flow" "$out/KERNEL.ELF" FLOW_BARE_ELF_HEX
+note "  emitted build/BOOTX64.EFI ($(bytes "$out/BOOTX64.EFI") B) and build/KERNEL.ELF ($(bytes "$out/KERNEL.ELF") B)"
+
+# Validate PE32+ UEFI header (MZ, Subsystem=10 EFI_APPLICATION, zero DLL imports, .reloc)
+mz=$(od -An -tx1 -N2 "$out/BOOTX64.EFI" | tr -d ' \n')
+[ "$mz" = "4d5a" ] || fail "BOOTX64.EFI missing MZ magic ($mz)"
+if command -v objdump >/dev/null 2>&1; then
+    objdump -p "$out/BOOTX64.EFI" > "$out/uefi.pe.txt" || fail "objdump -p failed on BOOTX64.EFI"
+    grep -q 'Subsystem.*0000000a' "$out/uefi.pe.txt" || fail "BOOTX64.EFI is not Subsystem 10 (EFI application)"
+    grep -q 'Entry 1 0000000000000000 00000000 Import Directory' "$out/uefi.pe.txt" || fail "BOOTX64.EFI has unexpected DLL imports"
+    grep -q 'Base Relocation Directory' "$out/uefi.pe.txt" || fail "BOOTX64.EFI missing .reloc directory"
+    uefi_sc=$(objdump -d "$out/BOOTX64.EFI" | grep -cw syscall || true)
+    [ "$uefi_sc" = "0" ] || fail "BOOTX64.EFI contains $uefi_sc OS syscall instructions"
+    kern_sc=$(objdump -D -b binary -m i386:x86-64 --start-address=0x1000 --stop-address=0x2000 "$out/KERNEL.ELF" | grep -cw syscall || true)
+    [ "$kern_sc" = "0" ] || fail "KERNEL.ELF contains $kern_sc OS syscall instructions"
+fi
+if command -v readelf >/dev/null 2>&1; then
+    readelf -hl "$out/KERNEL.ELF" > "$out/kern.elf.txt" || fail "readelf failed on KERNEL.ELF"
+    grep -q 'Class:.*ELF64' "$out/kern.elf.txt" || fail "KERNEL.ELF is not ELF64"
+    grep -q 'Type:.*EXEC' "$out/kern.elf.txt" || fail "KERNEL.ELF is not ET_EXEC"
+    grep -q 'Entry point address:.*0x201000' "$out/kern.elf.txt" || fail "KERNEL.ELF entry is not 0x201000"
+    ! grep -q 'INTERP\|DYNAMIC' "$out/kern.elf.txt" || fail "KERNEL.ELF must be static freestanding (no INTERP/DYNAMIC)"
+fi
+
+qemu_note="QEMU/OVMF boot check skipped (qemu/OVMF not installed)"
+if command -v qemu-system-x86_64 >/dev/null 2>&1 && [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
+    mkdir -p "$out/esp/EFI/BOOT"
+    cp "$out/BOOTX64.EFI" "$out/esp/EFI/BOOT/BOOTX64.EFI"
+    cp /usr/share/OVMF/OVMF_VARS_4M.fd "$out/OVMF_VARS.fd"
+    timeout 12 qemu-system-x86_64 \
+        -machine q35 -cpu max -m 256M -display none -no-reboot \
+        -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+        -drive if=pflash,format=raw,file="$out/OVMF_VARS.fd" \
+        -drive format=raw,file="fat:rw:$out/esp" \
+        -serial "file:$out/uefi_serial.log" >/dev/null 2>&1 || true
+    grep -q 'SYST_SIG_OK' "$out/uefi_serial.log" || fail "QEMU/OVMF boot missing SYST_SIG_OK"
+    grep -q 'BSS_RW_OK' "$out/uefi_serial.log" || fail "QEMU/OVMF boot missing BSS_RW_OK"
+    grep -q 'UEFI_CONOUT_CALL_OK' "$out/uefi_serial.log" || fail "QEMU/OVMF boot missing UEFI_CONOUT_CALL_OK"
+    grep -q 'RDRAND64=0x' "$out/uefi_serial.log" || fail "QEMU/OVMF boot missing RDRAND64 entropy output"
+    grep -q 'PURE_FLOW_EFI_BOOT_OK' "$out/uefi_serial.log" || fail "QEMU/OVMF boot missing PURE_FLOW_EFI_BOOT_OK"
+    qemu_note="QEMU/OVMF live-booted pure-Flow BOOTX64.EFI (SYST_SIG + BSS + ConOut + RDRAND64 OK)"
+fi
+note "PASS step 6: freestanding flowc_bare verified (UEFI PE32+ subsys=10, 0 imports, ELF64 @ 0x201000, 0 syscalls); $qemu_note"
+
 rm -f "$out/.in" "$out/.hex" "$out/.err"
-echo "build-and-test.sh: OK: all 5 steps passed with zero Rust and zero Cargo"
+echo "build-and-test.sh: OK: all 6 steps passed with zero Rust and zero Cargo"
+

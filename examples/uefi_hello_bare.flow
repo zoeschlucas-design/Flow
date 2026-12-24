@@ -1,0 +1,122 @@
+# Pure-Flow UEFI Application (BOOTX64.EFI)
+# Compiled directly by compiler/flowc_bare.flow (uefi-pe64) with zero Rust and zero C.
+# Verifies: MS-x64 efi_main(ImageHandle, SystemTable), COM1 serial port I/O,
+# volatile MMIO reads/writes, .bss scratch buffer, UEFI SystemTable signature ("IBI SYST"),
+# indirect UEFI protocol call (ConOut->OutputString via call ptr2), and hardware entropy (RDRAND/RDSEED).
+
+Define com1 putc with ch as whole number
+    Set tries to 0
+    While tries is below 100000
+        Set lsr to result of port inb with (1021)
+        If result of band with (lsr, 32) is not 0
+            Break
+        End if
+        Run cpu pause
+        Increase tries by 1
+    End while
+    Run port outb with 1016, ch
+End definition
+
+Define com1 puts with msg as text
+    Set n to length of msg
+    Set i to 1
+    While i is at most n
+        Run com1 putc with byte i of msg
+        Increase i by 1
+    End while
+End definition
+
+Define com1 putln with msg as text
+    Run com1 puts with msg
+    Run com1 putc with 13
+    Run com1 putc with 10
+End definition
+
+Define com1 put hex64 with v as whole number
+    Set hex to "0123456789ABCDEF"
+    Set shift to 60
+    While shift is at least 0
+        Set nib to result of band with (result of bshr with (v, shift), 15)
+        Run com1 putc with byte (nib plus 1) of hex
+        Decrease shift by 4
+    End while
+End definition
+
+Define efi main with image handle as whole number and system table as whole number returning whole number
+    Run com1 putln with "[FLOW-BARE-UEFI] PURE_FLOW_EFI_BOOT_START"
+
+    # 1. Verify UEFI System Table signature ("IBI SYST" = 0x5453595320494249 = 6076298535811760713)
+    Set sig to result of mem read u64 with (system table)
+    Run com1 puts with "[FLOW-BARE-UEFI] SYST_SIG=0x"
+    Run com1 put hex64 with sig
+    Run com1 putln with ""
+    If sig is 6076298535811760713
+        Run com1 putln with "[FLOW-BARE-UEFI] SYST_SIG_OK"
+    Otherwise
+        Run com1 putln with "[FLOW-BARE-UEFI] SYST_SIG_FAIL"
+        Return 1
+    End if
+
+    # 2. Verify .bss R/W scratch buffer
+    Set bss to result of bss addr
+    Run mem write u64 with bss, 1311768467463790320
+    Set check to result of mem read u64 with (bss)
+    If check is 1311768467463790320
+        Run com1 putln with "[FLOW-BARE-UEFI] BSS_RW_OK"
+    Otherwise
+        Run com1 putln with "[FLOW-BARE-UEFI] BSS_RW_FAIL"
+        Return 2
+    End if
+
+    # 3. Call UEFI ConOut->OutputString(ConOut, L"FlowOS Pure-Flow UEFI OK\r\n") via MS-x64 call ptr2
+    Set con out to result of mem read u64 with (system table plus 64)
+    If con out is not 0
+        Set out str fn to result of mem read u64 with (con out plus 8)
+        If out str fn is not 0
+            Set banner to "FlowOS Pure-Flow UEFI OK"
+            Set blen to length of banner
+            Set utf16 buf to bss plus 64
+            Set i to 1
+            While i is at most blen
+                Run mem write u16 with (utf16 buf plus (i minus 1) multiplied by 2), (byte i of banner)
+                Increase i by 1
+            End while
+            Run mem write u16 with (utf16 buf plus blen multiplied by 2), 13
+            Run mem write u16 with (utf16 buf plus (blen plus 1) multiplied by 2), 10
+            Run mem write u16 with (utf16 buf plus (blen plus 2) multiplied by 2), 0
+            Set st to result of call ptr2 with (out str fn, con out, utf16 buf)
+            If st is 0
+                Run com1 putln with "[FLOW-BARE-UEFI] UEFI_CONOUT_CALL_OK"
+            End if
+        End if
+    End if
+
+    # 4. Hardware entropy check (CPUID-guarded RDRAND / RDSEED — safe on any QEMU CPU model)
+    Set has rdrand to result of cpu has rdrand
+    Set has rdseed to result of cpu has rdseed
+    If has rdrand is 1
+        Set r1 to result of cpu rdrand64
+        Run com1 puts with "[FLOW-BARE-UEFI] RDRAND64=0x"
+        Run com1 put hex64 with r1
+        Run com1 putln with ""
+    Otherwise
+        Run com1 putln with "[FLOW-BARE-UEFI] RDRAND64=UNSUPPORTED"
+    End if
+    If has rdseed is 1
+        Set s1 to result of cpu rdseed64
+        Run com1 puts with "[FLOW-BARE-UEFI] RDSEED64=0x"
+        Run com1 put hex64 with s1
+        Run com1 putln with ""
+    Otherwise
+        Run com1 putln with "[FLOW-BARE-UEFI] RDSEED64=UNSUPPORTED"
+    End if
+
+    Set tsc to result of cpu rdtsc
+    Run com1 puts with "[FLOW-BARE-UEFI] RDTSC=0x"
+    Run com1 put hex64 with tsc
+    Run com1 putln with ""
+    Run com1 putln with "[FLOW-BARE-UEFI] PURE_FLOW_EFI_BOOT_OK"
+    Return 0
+End definition
+
+Set unused to 0
