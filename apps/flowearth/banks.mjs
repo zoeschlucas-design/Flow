@@ -1,5 +1,5 @@
 // Fictional bank products with different opening deposits and payroll features.
-// Interest, fees, lending, and bank balance sheets are future shared-world rules.
+// Savings interest and personal loans use finite city-local bank capital in finance.mjs. Full deposit liabilities, fees and bank balance sheets are future rules.
 export const BANK_PRODUCTS=Object.freeze([
   {id:'foundation-checking',bank:'Foundation Bank',name:'Everyday checking',type:'Checking',minimum:0,payroll:true},
   {id:'foundation-savings',bank:'Foundation Bank',name:'Goal savings',type:'Savings',minimum:2500,payroll:false},

@@ -12,12 +12,12 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.5.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.6.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
   const response=await req('/health');
-  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4){health=payload;break;}}}
+  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3){health=payload;break;}}}
  }catch{}
  await sleep(2000);
 }
@@ -112,5 +112,14 @@ cookie=second.headers.get('set-cookie').split(';')[0];
 buyer=await action('rent-home',{home:'room'});assert.equal(buyer.life.home.id,'room');
 buyer=await action('leave-home');assert.equal(buyer.life.home,null);assert.equal(buyer.cash,12100);
 console.log('PASS rental deposit escrow and refund');
+buyer=await action('apply-residency',{destination:'cedar-lake'});assert.equal(buyer.life.permit.destination,'cedar-lake');assert.equal(buyer.life.permit.foreign,false);
+await reject('relocate',{destination:'cedar-lake'});
+buyer=await action('cancel-residency');assert.equal(buyer.life.permit,null);assert.equal(buyer.cityId,'brookfield');
+console.log('PASS domestic residency application, early move rejection and cancellation');
+assert.equal(buyer.finance.score,600);
+buyer=await action('open-account',{productId:'foundation-checking'});
+await reject('apply-loan',{bankId:'foundation',amount:10000,months:3});
+console.log('PASS lender catalog, credit profile and loan employment requirement');
+
 
 

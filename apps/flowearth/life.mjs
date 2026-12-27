@@ -19,7 +19,7 @@ const goods=Object.freeze({
 });
 const validId=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/i.test(x);
 const int=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
-const actions=new Set(['stock-business','price-business','buy-goods','buy-essential','consume-goods','rent-home','pay-rent','leave-home','buy-bond','redeem-bond','propose-tax','start-election','join-election','vote-tax','vote-election','finalize-ballot','propose-marriage','answer-marriage','divorce','set-will','revoke-will','file-claim','answer-claim','withdraw-claim']);
+const actions=new Set(['stock-business','price-business','buy-goods','buy-essential','consume-goods','rent-home','pay-rent','leave-home','buy-bond','redeem-bond','propose-tax','start-election','join-election','vote-tax','vote-election','finalize-ballot','propose-marriage','answer-marriage','divorce','set-will','revoke-will','file-claim','answer-claim','withdraw-claim','apply-residency','cancel-residency','naturalize']);
 export function parseLifeAction(input){
  const {action}=input;if(!actions.has(action))return null;
  const a={action};
@@ -42,6 +42,7 @@ export function parseLifeAction(input){
  if(action==='set-will')amount('percent',1,100);
  if(action==='file-claim'){amount('amount',100,10000000);if(!['debt','contract','property'].includes(input.claimType))throw new TypeError('Choose a claim type.');a.claimType=input.claimType;}
  if(['answer-claim','withdraw-claim'].includes(action))id('claimId');
+ if(action==='apply-residency'){if(!CITIES.some(c=>c.id===input.destination))throw new TypeError('Choose a destination city.');a.destination=input.destination;}
  if(action==='answer-claim'){if(!['settle','contest'].includes(input.choice))throw new TypeError('Choose a response.');a.choice=input.choice;}
  return a;
 }
@@ -63,6 +64,9 @@ export function initLife(e){
  'CREATE INDEX IF NOT EXISTS marriage_a ON marriages(a,ended)',
  'CREATE INDEX IF NOT EXISTS marriage_b ON marriages(b,ended)',
  'CREATE TABLE IF NOT EXISTS wills (citizen TEXT PRIMARY KEY, beneficiary TEXT NOT NULL, percent INTEGER NOT NULL, modified INTEGER NOT NULL)',
+ 'CREATE TABLE IF NOT EXISTS outgoing_moves (move_id TEXT PRIMARY KEY,citizen TEXT NOT NULL,destination TEXT NOT NULL,snapshot TEXT NOT NULL,handle TEXT NOT NULL,status TEXT NOT NULL)',
+ 'CREATE INDEX IF NOT EXISTS outgoing_by_citizen ON outgoing_moves(citizen,status)',
+ 'CREATE TABLE IF NOT EXISTS arrivals (move_id TEXT PRIMARY KEY,citizen TEXT NOT NULL,arrived INTEGER NOT NULL)',
  'CREATE TABLE IF NOT EXISTS claims (id TEXT PRIMARY KEY,claimant TEXT NOT NULL,respondent TEXT NOT NULL,amount INTEGER NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL)',
  'CREATE INDEX IF NOT EXISTS claim_a ON claims(claimant,status)',
  'CREATE INDEX IF NOT EXISTS claim_b ON claims(respondent,status)'
@@ -71,7 +75,7 @@ export function initLife(e){
  for(const id of [LANDLORD,WHOLESALE])e.account(id);
 }
 export function ensurePerson(e,id,c){if(!e.one('SELECT id FROM people WHERE id=?',id))e.exec('INSERT INTO people VALUES (?,?,?)',id,crypto.randomUUID(),c.name);}
-const personByHandle=(e,handle)=>e.one('SELECT id,handle,name FROM people WHERE handle=?',handle);
+const personByHandle=(e,handle)=>e.one("SELECT p.id,p.handle,p.name FROM people p JOIN citizens c ON c.id=p.id WHERE p.handle=? AND NOT EXISTS (SELECT 1 FROM outgoing_moves m WHERE m.citizen=p.id AND m.status='prepared')",handle);
 const person=(e,id)=>e.one('SELECT handle,name FROM people WHERE id=?',id);
 const marriage=(e,id)=>e.one('SELECT * FROM marriages WHERE (a=? OR b=?) AND ended IS NULL',id,id);
 const life=c=>c.life??{home:null,arrears:0,bonds:[],inventory:{},hunger:0,hygiene:100,lastNeedsAt:null};
@@ -82,6 +86,7 @@ export function nextLifeDue(c){return life(c).home?.nextRentAt??null;}
 export function taxAt(e,defaultTax,at){return e.one('SELECT percent FROM tax_history WHERE effective<=? ORDER BY effective DESC LIMIT 1',at)?.percent??defaultTax;}
 export function settleLife(e,id,c,now){
  const current=life(c),next=editable(c),l=next.life;
+ if(!l.citizenship){l.citizenship=CITIES.find(city=>city.id===c.cityId).country;l.residenceSince=now;}
  if(l.lastNeedsAt===null){l.lastNeedsAt=now;}
  else{
   const days=Math.floor((now-l.lastNeedsAt)/DAY);
@@ -111,7 +116,7 @@ export function localMarket(e,now=Date.now()){
   return {id:b.id,kind:b.kind,value:b.value,created:b.created,closes:b.closes,result:b.result,proposer:person(e,b.proposer)?.name,candidates,votes:b.kind==='tax'?votes:undefined,totalVotes:votes.reduce((n,v)=>n+v.n,0)};
  });
  const mayor=e.one('SELECT citizen,term_ends FROM mayor WHERE singleton=1 AND term_ends>?',now);
- return {directory:e.rows('SELECT handle,name FROM people ORDER BY name,handle LIMIT 100'),ballots:active,mayor:mayor?{...person(e,mayor.citizen),termEnds:mayor.term_ends}:null,
+ return {directory:e.rows("SELECT p.handle,p.name FROM people p JOIN citizens c ON c.id=p.id WHERE NOT EXISTS (SELECT 1 FROM outgoing_moves m WHERE m.citizen=p.id AND m.status='prepared') ORDER BY p.name,p.handle LIMIT 100"),ballots:active,mayor:mayor?{...person(e,mayor.citizen),termEnds:mayor.term_ends}:null,
  rentals:RENTALS.map(x=>({...x,available:x.units-e.one('SELECT COUNT(*) AS n FROM leases WHERE unit_type=?',x.id).n}))};
 }
 export function lifePublic(e,id,c,now){
@@ -244,6 +249,20 @@ export function lifeAction(e,id,c,a,now,newId){
   e.exec('INSERT INTO wills VALUES (?,?,?,?) ON CONFLICT(citizen) DO UPDATE SET beneficiary=excluded.beneficiary,percent=excluded.percent,modified=excluded.modified',id,other.id,a.percent,now);message='Will registered. Estate distribution is not active in this preview.';
  }else if(action==='revoke-will'){
   e.exec('DELETE FROM wills WHERE citizen=?',id);message='Will revoked.';
+ }else if(action==='apply-residency'){
+  const origin=CITIES.find(x=>x.id===c.cityId),dest=CITIES.find(x=>x.id===a.destination);
+  if(!dest||dest.id===origin.id||l.permit)return fail('Choose another city and resolve your existing application.');
+  const foreign=origin.country!==dest.country,fee=foreign?7500:2500;
+  if(!transferCash(e,id,next,TREASURY,fee,now,'residency application fee'))return fail('Insufficient cash for the residency application fee.');
+  l.permit={destination:dest.id,appliedAt:now,readyAt:now+(foreign?3:1)*DAY,foreign,fee};message='Residency application submitted. Eligibility becomes available after the processing period.';
+ }else if(action==='cancel-residency'){
+  if(!l.permit)return fail('No residency application exists.');
+  l.permit=null;message='Residency application cancelled; the filing fee is nonrefundable.';
+ }else if(action==='naturalize'){
+  const origin=CITIES.find(x=>x.id===c.cityId);
+  if(l.citizenship===origin.country||now-(l.residenceSince??now)<MONTH)return fail('Naturalization requires 30 days of continuous foreign residency.');
+  if(!transferCash(e,id,next,TREASURY,10000,now,'naturalization filing fee'))return fail('Insufficient cash for the naturalization filing fee.');
+  l.citizenship=origin.country;message='Simulated citizenship granted.';
  }else if(action==='file-claim'){
   const other=target('person');if(!other||other.id===id)return fail('Choose a different citizen.');
   if(e.one('SELECT COUNT(*) AS n FROM claims WHERE claimant=? AND status IN (?,?)',id,'filed','contested').n>=3||e.one('SELECT id FROM claims WHERE claimant=? AND respondent=? AND status IN (?,?)',id,other.id,'filed','contested'))return fail('Too many open claims or duplicate claim.');
@@ -267,4 +286,75 @@ export function lifeAction(e,id,c,a,now,newId){
  }else return fail('Unsupported life action.');
  next.lastActionAt=now;journal(next,action,message,now);e.save(id,next,now);
  return {status:200,citizen:e.public(next,id,now)};
+}
+
+// A committed, resumable cross-city relocation protocol. The source freezes
+// the citizen before destination funding. Destination acceptance is idempotent,
+// and the source's liquid funds are released to its reserve only on finalization.
+// No external action can spend the frozen source account.
+export function pendingMove(e,id){return e.one("SELECT move_id,destination FROM outgoing_moves WHERE citizen=? AND status='prepared'",id);}
+function relocationEligibility(e,id,c,destination,now){
+ const l=life(c),permit=l.permit;
+ if(!permit||permit.destination!==destination||now<permit.readyAt)return 'Residency permit is missing or still processing.';
+ if(c.jobId||c.pendingPayroll.length||c.payroll)return 'Resign and receive all final wages before relocating.';
+ if(l.home||l.arrears||l.bonds.length||c.finance?.loans.length||e.businessList(id).length)return 'End local leases, settle rent, repay loans, redeem bonds and close local businesses before relocating.';
+ if(marriage(e,id)||e.one("SELECT id FROM marriage_requests WHERE (sender=? OR recipient=?) AND status='pending'",id,id)||e.one('SELECT citizen FROM wills WHERE citizen=? OR beneficiary=?',id,id))return 'Resolve local marriage, open proposals and will designations before moving in this preview.';
+ if(e.one("SELECT id FROM claims WHERE (claimant=? OR respondent=?) AND status IN ('filed','contested')",id,id))return 'Resolve outstanding civil claims before moving.';
+ if(e.one('SELECT citizen FROM mayor WHERE citizen=? AND term_ends>?',id,now)||e.one('SELECT c.citizen FROM candidates c JOIN ballots b ON b.id=c.ballot WHERE c.citizen=? AND b.result IS NULL',id))return 'Resolve your elected office or active candidacy before relocating.';
+ const minimum=permit.foreign?25000:10000;
+ if(e.balance(wallet(id))<minimum)return 'Insufficient personal funds for destination residency.';
+ return null;
+}
+export function prepareMove(e,id,moveId,destination,now){
+ const old=e.one('SELECT * FROM outgoing_moves WHERE move_id=?',moveId);
+ if(old){
+  if(old.citizen!==id||old.destination!==destination)return {status:409,error:'Relocation identity mismatch.'};
+  if(old.status==='cancelled')return {status:409,error:'Relocation was cancelled.'};
+  return {status:200,snapshot:JSON.parse(old.snapshot),handle:old.handle,destination};
+ }
+ if(pendingMove(e,id))return {status:409,error:'Another relocation is being processed.'};
+ let c=e.load(id);if(!c)return {status:404,error:'Citizen is unavailable.'};
+ c=e.settle(id,c,now);
+ const error=relocationEligibility(e,id,c,destination,now);if(error)return {status:409,error};
+ const snapshot=editable(c),source=CITIES.find(x=>x.id===c.cityId),dest=CITIES.find(x=>x.id===destination);
+ snapshot.cityId=destination;snapshot.life.permit=null;
+ if(source.country!==dest.country)snapshot.life.residenceSince=now;
+ snapshot.life.lastRelocation={from:source.id,to:dest.id,at:now};
+ journal(snapshot,'immigration','Relocated to '+dest.name+'.',now);
+ const handle=person(e,id).handle;
+ e.exec('INSERT INTO outgoing_moves VALUES (?,?,?,?,?,?)',moveId,id,destination,JSON.stringify(snapshot),handle,'prepared');
+ e.exec('UPDATE citizens SET due=NULL WHERE id=?',id);
+ return {status:200,snapshot,handle,destination};
+}
+export function acceptMove(e,id,moveId,snapshot,handle,now){
+ const existing=e.one('SELECT citizen FROM arrivals WHERE move_id=?',moveId);
+ if(existing)return existing.citizen===id?{status:200}:{status:409,error:'Arrival identity mismatch.'};
+ if(e.load(id)||!snapshot||!validId(handle))return {status:409,error:'Destination already has an active citizen or invalid arrival.'};
+ const prior=e.one('SELECT id,handle FROM people WHERE id=? OR handle=?',id,handle);
+ if(prior&&(prior.id!==id||prior.handle!==handle))return {status:409,error:'Destination identity conflict.'};
+ const amount=snapshot.cash+snapshot.bank+snapshot.payCard+snapshot.checks.balance;
+ if(!e.canTransfer('opening-reserve',wallet(id),amount))return {status:409,error:'Destination cannot fund relocation at this time.'};
+ // Source wallet remains frozen until the destination has committed.
+ e.account(wallet(id));e.account('payroll-escrow:'+id);
+ e.transfer('opening-reserve',wallet(id),amount,now,'incoming relocation '+moveId);
+ if(!prior)e.exec('INSERT INTO people VALUES (?,?,?)',id,handle,snapshot.name);
+ e.exec('INSERT INTO arrivals VALUES (?,?,?)',moveId,id,now);
+ e.save(id,snapshot,now);return {status:200};
+}
+export function finishMove(e,id,moveId,now){
+ const move=e.one('SELECT * FROM outgoing_moves WHERE move_id=? AND citizen=?',moveId,id);
+ if(!move||move.status==='cancelled')return {status:409,error:'No prepared relocation.'};
+ if(move.status==='completed')return {status:200};
+ const c=e.load(id);if(!c)return {status:409,error:'Source state unavailable.'};
+ const amount=e.balance(wallet(id));
+ e.transfer(wallet(id),'opening-reserve',amount,now,'outgoing relocation '+moveId);
+ e.exec('DELETE FROM citizens WHERE id=?',id);
+ e.exec("UPDATE outgoing_moves SET status='completed' WHERE move_id=?",moveId);
+ return {status:200};
+}
+export function cancelMove(e,id,moveId,now=Date.now()){
+ const move=e.one('SELECT * FROM outgoing_moves WHERE move_id=? AND citizen=?',moveId,id);
+ if(!move||move.status==='completed')return {status:409,error:'Relocation cannot be cancelled.'};
+ e.exec("UPDATE outgoing_moves SET status='cancelled' WHERE move_id=?",moveId);
+ const c=e.load(id);if(c)e.save(id,c,now);return {status:200};
 }

@@ -5,9 +5,13 @@ import { BANK_PRODUCTS, bankProduct, totalBank, paymentLabel, validateMethod } f
 export { DAY, JOBS, COLLEGE, STAT_NAMES, BANK_PRODUCTS };
 export const MAX_BALANCE=100_000_000_000;
 export const CITIES=Object.freeze([
- Object.freeze({id:'brookfield',name:'Brookfield',state:'Westridge',country:'Northland',description:'A quieter inland town with lower living costs.',wageIndex:90,taxPercent:10,rest:900}),
- Object.freeze({id:'millhaven',name:'Millhaven',state:'Westridge',country:'Northland',description:'A regional manufacturing and trade center.',wageIndex:100,taxPercent:15,rest:1500}),
- Object.freeze({id:'port-mason',name:'Port Mason',state:'Eastshore',country:'Northland',description:'A busy coastal city with higher pay and expenses.',wageIndex:115,taxPercent:20,rest:2400}),
+ Object.freeze({id:'brookfield',name:'Brookfield',state:'Westridge',country:'Northland',region:'Northern Region',description:'A quieter inland town with lower living costs.',wageIndex:90,taxPercent:10,rest:900}),
+ Object.freeze({id:'millhaven',name:'Millhaven',state:'Westridge',country:'Northland',region:'Northern Region',description:'A regional manufacturing and trade center.',wageIndex:100,taxPercent:15,rest:1500}),
+ Object.freeze({id:'port-mason',name:'Port Mason',state:'Eastshore',country:'Northland',region:'Northern Region',description:'A busy coastal city with higher pay and expenses.',wageIndex:115,taxPercent:20,rest:2400}),
+ Object.freeze({id:'cedar-lake',name:'Cedar Lake',state:'Westridge',country:'Northland',region:'Northern Region',description:'A growing lakeside community.',wageIndex:95,taxPercent:12,rest:1100}),
+ Object.freeze({id:'fairview',name:'Fairview',state:'Oakland',country:'Southland',region:'Southern Region',description:'A mixed agricultural and commercial town.',wageIndex:85,taxPercent:9,rest:800}),
+ Object.freeze({id:'southport',name:'Southport',state:'Bayview',country:'Southland',region:'Southern Region',description:'A major port and center of logistics.',wageIndex:110,taxPercent:18,rest:2100}),
+ Object.freeze({id:'oakridge',name:'Oakridge',state:'Oakland',country:'Southland',region:'Southern Region',description:'A manufacturing and education hub.',wageIndex:100,taxPercent:14,rest:1400}),
 ]);
 const cityById=id=>CITIES.find(city=>city.id===id);
 const safeInt=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
@@ -226,7 +230,7 @@ export function transition(modules,original,command,now=Date.now(),alreadySettle
    if(Object.hasOwn(c.accounts,a.productId))return reject('account exists');
    const product=bankProduct(a.productId);
    rule=runRule(modules,'bank',[c.cash,0,product.minimum],['cash','bank']);if(rule.status!=='ok')return reject(rule.status);
-   c.cash=rule.cash;c.accounts[product.id]={id:product.id,name:product.name,bank:product.bank,type:product.type,payroll:product.payroll,balance:rule.bank};
+   c.cash=rule.cash;c.accounts[product.id]={id:product.id,name:product.name,bank:product.bank,type:product.type,payroll:product.payroll,balance:rule.bank,openedAt:now,lastInterestAt:now};
    text='Opened '+product.bank+' '+product.name+'.';
  }else if(action==='deposit'||action==='withdraw'){
    const account=c.accounts[a.accountId];
