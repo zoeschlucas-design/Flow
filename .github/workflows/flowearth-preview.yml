@@ -2,7 +2,7 @@ name: FlowEarth first preview
 on:
   push:
     branches: [feat/cloudflare-sdk]
-    paths: ['.github/workflows/flowearth-preview.yml']
+    paths: ['.github/workflows/flowearth-preview.yml', 'apps/flowearth/wrangler.toml']
 permissions:
   contents: read
 concurrency:
