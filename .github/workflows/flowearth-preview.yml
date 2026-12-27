@@ -1,4 +1,4 @@
-name: FlowEarth first preview
+name: FlowEarth career preview
 on:
   push:
     branches: [feat/cloudflare-sdk]
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: flowearth-first-preview
+  group: flowearth-preview
   cancel-in-progress: false
 jobs:
   preview:
@@ -42,7 +42,7 @@ jobs:
             tail -n 80 "$RUNNER_TEMP/flowearth-local.log"
             exit 1
           fi
-      - name: Check name availability and existing workers.dev subdomain
+      - name: Verify current preview version and existing workers.dev subdomain
         id: preflight
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -70,30 +70,25 @@ jobs:
                   raise SystemExit("Cloudflare preflight failed")
               return data
           name = "flowearth-preview"
-          # Use the already-verified Workers script listing endpoint, check every page.
-          page = 1
-          while True:
-              data = get("/workers/scripts?page=" + str(page) + "&per_page=100")
-              scripts = data.get("result")
-              if not isinstance(scripts, list):
-                  raise SystemExit("Unexpected Workers listing")
-              if any(script.get("id") == name or script.get("name") == name for script in scripts):
-                  raise SystemExit("Worker name already exists: refusing to overwrite it")
-              info = data.get("result_info") or {}
-              if page >= int(info.get("total_pages") or 1):
-                  break
-              page += 1
-              if page > 100:
-                  raise SystemExit("Cannot safely verify worker name")
+          # Guard against overwriting an unrelated or newer deployment.
+          # This update is explicitly based on our verified first preview.
+          result = get("/workers/scripts/" + name + "/deployments").get("result") or {}
+          deployments = result.get("deployments")
+          if not isinstance(deployments, list) or not deployments:
+              raise SystemExit("Existing preview deployment not found")
+          versions = deployments[0].get("versions") or []
+          expected = "7a483d5d-be44-4e94-8071-2a0de8376e35"
+          if len(versions) != 1 or versions[0].get("version_id") != expected or versions[0].get("percentage") != 100:
+              raise SystemExit("Preview version changed; refusing to overwrite")
           subdomain = (get("/workers/subdomain").get("result") or {}).get("subdomain")
           if not isinstance(subdomain, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", subdomain):
               raise SystemExit("No existing workers.dev subdomain; not changing account settings")
           url = "https://" + name + "." + subdomain + ".workers.dev"
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("url=" + url + "\n")
-          print("New Worker name available; existing workers.dev subdomain verified")
+          print("Existing FlowEarth preview version verified; workers.dev subdomain verified")
           PY
-      - name: Deploy new FlowEarth preview Worker
+      - name: Deploy updated FlowEarth preview Worker
         working-directory: apps/flowearth
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

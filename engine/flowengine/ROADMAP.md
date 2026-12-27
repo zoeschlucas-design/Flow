@@ -1,0 +1,36 @@
+# FlowEarth simulation roadmap
+
+## Product principle
+A persistent text-based life simulator in which choices, behavior, time, local laws, institutions and other citizens have meaningful consequences. FlowEngine is an independent simulation product; FlowEarth is its first game. Prefer data-driven rules and interoperable systems over hardcoded one-off features. Model the consequences of life events at a level that is useful and playable rather than promising a perfect replica of reality.
+
+## Working in preview
+- A fictional world geography of regions, a country, states and towns; configurable local wages, taxes, and living costs.
+- Persisted anonymous citizens, cash, savings, energy, reputation, work, rest, banking.
+- Nine configurable occupation tracks / 36 ranks. New occupations start at entry level. Job-specific wages and local wage indices, experience, raises, promotions, paid job training and school credentials. Prior career progress persists on switching.
+- FlowEngine WebAssembly modules validate and perform core transitions. The game host uses an atomic SQLite-backed Durable Object transaction for each citizen.
+- **Not** a shared multiplayer economy yet. Money and all credentials are fictional; simplified, accelerated game rules.
+
+## Priority implementation layers
+
+1. Identity and temporal foundation: durable player accounts, citizen identity and household IDs, age and time, calendars, jobs and contracts, stable world/location IDs, idempotent action requests, audit events, permissions, abuse controls and observability.
+2. Shared economy: employer/payroll records, job openings, dynamic wage offers, labor supply/demand, work schedules, unemployment, education/skills/credentials, hiring/firing, companies, production, inventories, shortages, trade, shopping, bank accounts, lending/interest, credit, insurance, investments, securities markets, housing/rent/mortgages, taxes and public budgets. All simulated money stays in the economy.
+3. Geography: regions, countries, states/provinces, towns/cities, districts, addresses, infrastructure, utilities, transport, borders, visas, citizenship, immigration and emigration.
+4. Government: local and national institutions, constitutions, laws and policy rules, parties, offices, elections, campaigns, referenda and player-initiated proposals/votes, term limits, public finance and services.
+5. Legal: contracts, property, licenses, civil disputes, courts, fines, appeals, due process, corrections, claims and insurance, corporate structures, marriage, divorce, inheritance, wills and estates.
+6. Personal life: education pathways, school and apprenticeship, families and consensual relationships, households, childcare, aging, health, rest, food, hobbies, leisure, social reputation and networks, life events, travel, housing, and long-term personal decisions.
+7. Expanded world: resource flows, business cycles, technological change, infrastructure development, environmental impacts, natural events, news, local cultures and regional differences.
+8. Developer product: documented versioned engine/event contracts, world rule configuration, extensions and SDKs, example worlds, simulation testing/replay/benchmarking, deployment adapters, commercial distribution and licensing decisions.
+
+## Required engine invariants
+- A command has an actor, entity references, rule version, validated arguments, logical time and idempotency key.
+- A rule returns a reasoned rejection or a proposed bounded transition and events; the canonical store commits atomically.
+- Resources must conserve across transfers; never allow negative balances where no authorized credit exists. Money issuance, collection, credit creation and destruction require explicit rules.
+- Multi-entity actions (trade, employment, taxes, marriage, votes, property) require coordinated commits and conflict resolution, not isolated per-citizen writes.
+- Critical records and vote outcomes require immutable audit events and deterministic replay. External timestamps and randomness should be captured as explicit inputs.
+- State schemas are versioned. Migrations preserve prior player progress; no silent resets.
+- Separate sandbox/sample rule presets from authoritative world configuration; all changes undergo rule and regression tests.
+- Shared world scheduling should process bounded batches and backpressure. Avoid one global lock or a single unbounded database write queue.
+- No real-money payments, legal advice, accredited qualifications or real-world government functions are implied by the simulation.
+
+## Next milestone
+Build durable identities, persistent organizations and a shared transaction/event ledger with employer-funded pay and a town treasury. Then introduce jobs as actual postings, education as course records and government as rule-driven institutions. Expand systems incrementally under the same contract.

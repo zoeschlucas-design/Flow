@@ -2,10 +2,13 @@ import { DurableObject } from 'cloudflare:workers';
 import work from './build/work.wasm';
 import rest from './build/rest.wasm';
 import bank from './build/bank.wasm';
-import { CITIES, createCitizen, parseAction, transition, ERRORS } from './game.mjs';
+import raise from './build/raise.wasm';
+import promotion from './build/promotion.wasm';
+import learning from './build/learning.wasm';
+import { CITIES, JOBS, createCitizen, publicCitizen, parseAction, transition, ERRORS } from './game.mjs';
 import { renderPage } from './ui.mjs';
 
-const modules = { work, rest, bank };
+const modules = { work, rest, bank, raise, promotion, learning };
 const cookieName = '__Host-flowearth';
 const headers = { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer' };
 const json = (data, status=200) => Response.json(data,{status,headers});
@@ -37,15 +40,15 @@ async function body(request) {
 export class Citizen extends DurableObject {
   async fetch(request) {
     const path = new URL(request.url).pathname;
-    if (path==='/state' && request.method==='GET') return json({ citizen:await this.ctx.storage.get('citizen') || null });
+    if (path==='/state' && request.method==='GET') return json({ citizen:publicCitizen(await this.ctx.storage.get('citizen')) });
     if (path==='/create' && request.method==='POST') {
       const input=await request.json();
       return this.ctx.storage.transaction(async tx => {
         const existing=await tx.get('citizen');
-        if (existing) return json({citizen:existing});
+        if (existing) return json({citizen:publicCitizen(existing)});
         const citizen=createCitizen(input.name,input.cityId);
         await tx.put('citizen',citizen);
-        return json({citizen},201);
+        return json({citizen:publicCitizen(citizen)},201);
       });
     }
     if (path==='/action' && request.method==='POST') {
@@ -54,11 +57,11 @@ export class Citizen extends DurableObject {
         const citizen=await tx.get('citizen');
         if (!citizen) return json({error:'Create a citizen first.'},404);
         const now=Date.now();
-        if (now-citizen.lastActionAt < 1000) return json({error:'Wait a moment before your next action.',citizen},429);
+        if (now-citizen.lastActionAt < 1000) return json({error:'Wait a moment before your next action.',citizen:publicCitizen(citizen)},429);
         const result=transition(modules,citizen,action,now);
-        if (result.status!=='ok') return json({error:ERRORS[result.status],citizen},409);
+        if (result.status!=='ok') return json({error:ERRORS[result.status],citizen:publicCitizen(citizen)},409);
         await tx.put('citizen',result.citizen);
-        return json({citizen:result.citizen});
+        return json({citizen:publicCitizen(result.citizen)});
       });
     }
     return json({error:'Not found.'},404);
@@ -80,9 +83,9 @@ export default {
         return new Response(renderPage(nonce),{ headers:{...headers,'Content-Type':'text/html; charset=utf-8',
           'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` } });
       }
-      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.1.0'});
+      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.2.0'});
       let session=readSession(request);
-      if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES});
+      if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS});
       if (pathname==='/api/citizen' && request.method==='GET') {
         if (!session) return json({citizen:null});
         return env.CITIZENS.get(env.CITIZENS.idFromName(session)).fetch('https://citizen.internal/state');

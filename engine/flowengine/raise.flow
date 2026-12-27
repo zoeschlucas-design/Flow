@@ -1,0 +1,15 @@
+# A configurable raise eligibility rule.
+Ask "" and save the answer as raises as whole number
+Ask "" and save the answer as shifts since raise as whole number
+Ask "" and save the answer as required shifts as whole number
+Ask "" and save the answer as max raises as whole number
+Set status to "ok"
+If raises is at least max raises
+    Set status to "raise limit"
+Otherwise if shifts since raise is below required shifts
+    Set status to "experience"
+Otherwise
+    Increase raises by 1
+End if
+Say status
+Say raises

@@ -1,0 +1,23 @@
+# Configurable promotion gate: experience, job training, education.
+Ask "" and save the answer as level as whole number
+Ask "" and save the answer as max level as whole number
+Ask "" and save the answer as shifts as whole number
+Ask "" and save the answer as needed shifts as whole number
+Ask "" and save the answer as training as whole number
+Ask "" and save the answer as needed training as whole number
+Ask "" and save the answer as education as whole number
+Ask "" and save the answer as needed education as whole number
+Set status to "ok"
+If level is at least max level
+    Set status to "promotion limit"
+Otherwise if shifts is below needed shifts
+    Set status to "experience"
+Otherwise if training is below needed training
+    Set status to "training"
+Otherwise if education is below needed education
+    Set status to "education"
+Otherwise
+    Increase level by 1
+End if
+Say status
+Say level

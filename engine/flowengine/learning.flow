@@ -1,0 +1,26 @@
+# Generic training/school transaction: positive cost is tuition;
+# negative cost represents paid job training. Credits cannot exceed target.
+Ask "" and save the answer as cash as whole number
+Ask "" and save the answer as energy as whole number
+Ask "" and save the answer as credits as whole number
+Ask "" and save the answer as cost as whole number
+Ask "" and save the answer as effort as whole number
+Ask "" and save the answer as target as whole number
+Set status to "ok"
+If credits is at least target
+    Set status to "learning limit"
+Otherwise if energy is below effort
+    Set status to "energy"
+Otherwise if cash is below cost
+    Set status to "funds"
+Otherwise if cash minus cost is greater than 100000000000
+    Set status to "limit"
+Otherwise
+    Decrease cash by cost
+    Decrease energy by effort
+    Increase credits by 1
+End if
+Say status
+Say cash
+Say energy
+Say credits
