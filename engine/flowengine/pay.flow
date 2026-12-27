@@ -1,0 +1,13 @@
+# Credit due wages or a one-time bonus to any simulated payment instrument.
+Ask "" and save the answer as balance as whole number
+Ask "" and save the answer as daily pay as whole number
+Ask "" and save the answer as days as whole number
+Set status to "ok"
+Set credit to daily pay multiplied by days
+If balance plus credit is greater than 100000000000
+    Set status to "limit"
+Otherwise
+    Increase balance by credit
+End if
+Say status
+Say balance

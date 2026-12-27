@@ -1,110 +1,95 @@
-export function renderPage(nonce) {
-return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FlowEarth — Citizen portal</title>
+export function renderPage(nonce){
+return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlowEarth — Citizen portal</title>
 <style>
-:root{color-scheme:light;--ink:#172b26;--muted:#60746d;--line:#dce5df;--paper:#f5f7f3;--white:#fff;--green:#215b45;--deep:#183d30;--gold:#c4964f}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);line-height:1.5}button,input,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}header{background:var(--deep);color:white;padding:19px clamp(20px,5vw,64px);display:flex;align-items:center;justify-content:space-between;gap:15px}header strong{font-size:24px;letter-spacing:-1px}header small{color:#c3dfd0;font-size:12px}main{max-width:1100px;margin:auto;padding:clamp(20px,4vw,46px)}h1,h2,h3,p{margin:0}h1{font:600 clamp(30px,5vw,47px)/1.2 Georgia,serif;letter-spacing:-1.1px}h2{font-size:18px;letter-spacing:-.4px}h3{font-size:14px;color:var(--muted);font-weight:650}p{color:var(--muted);font-size:14px}small{font-size:12px;color:var(--muted)}.intro{margin-bottom:24px}.intro p{margin-top:8px;max-width:500px}.panel{border:1px solid var(--line);border-radius:12px;background:var(--white);padding:22px}.register{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}.field{display:grid;gap:6px;margin:16px 0}.field label{font-weight:650;font-size:13px}.field input,.field select{width:100%;border:1px solid #b9c8bd;border-radius:7px;background:white;color:var(--ink);padding:12px;min-height:45px}button{border:1px solid var(--green);border-radius:8px;background:var(--green);color:white;font-weight:650;padding:12px 16px;min-height:44px}button.secondary{color:var(--green);background:white}.cityline{border-top:1px solid var(--line);padding:13px 0}.cityline:first-child{border:0;padding-top:0}.cityline strong{font-size:16px}.cityline p{font-size:13px}.statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:24px 0}.stat{min-height:103px;padding:16px}.stat strong{display:block;font-size:clamp(20px,3vw,29px);letter-spacing:-.8px;font-variant-numeric:tabular-nums;margin-top:4px}.dashboard{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}.actions{display:grid;gap:14px}.action{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)}.action:last-child{padding-bottom:0;border:0}.action p{font-size:13px}.bankform{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bankform label,.bankform input{grid-column:1/-1}.bankform input{width:100%;padding:12px;border:1px solid #b9c8bd;border-radius:7px}.career-panel{margin-bottom:16px}.career-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.career-panel select{padding:12px;width:100%;border:1px solid #b9c8bd;border-radius:7px;background:white;color:var(--ink);margin:10px 0}.career-detail{background:#f5f7f3;border-radius:8px;padding:14px}.career-detail p{margin-top:6px}.career-actions{display:grid;gap:8px;margin-top:10px;grid-template-columns:1fr 1fr}.details{margin-top:8px;font-size:13px;color:var(--muted)}.location{font-size:14px;color:var(--muted);margin-top:6px}.section-title{margin-bottom:14px}.activity{padding:0;list-style:none;margin:0}.activity li{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:3px;font-size:14px}.activity li:first-child{border-top:0}.notice{color:#903b21;background:#fff4e9;border:1px solid #f0d8c8;padding:12px;border-radius:7px;margin:12px 0}.notice:empty{display:none}.status{margin:12px 0;color:#356b4e;min-height:20px;font-size:13px}footer{border-top:1px solid var(--line);padding:20px 5vw;max-width:1100px;margin:auto;color:var(--muted);font-size:12px}progress{width:100%;height:7px;accent-color:var(--green);display:block;margin-top:9px}[hidden]{display:none!important}@media(max-width:700px){.dashboard,.register,.career-grid{grid-template-columns:1fr}.statgrid{grid-template-columns:1fr 1fr}.panel{padding:17px}header{padding:16px}main{padding:22px 14px}.action button{flex-shrink:0}}
-</style></head><body>
-<header><strong>FlowEarth</strong><small>Early access · Zoesch Technologies</small></header>
-<main>
-<div id="error" class="notice" role="alert"></div><div id="status" class="status" aria-live="polite">Connecting to the world…</div>
-<section id="onboarding" hidden>
-<div class="intro"><h1>Start a new life.</h1><p>Choose a hometown, create your citizen and begin building a life in a simulated economy.</p></div>
-<div class="register"><form id="register" class="panel"><h2>Citizen registration</h2>
-<div class="field"><label for="name">Citizen name</label><input id="name" maxlength="32" minlength="2" autocomplete="off" placeholder="Choose a fictional name" required></div>
-<div class="field"><label for="city">Hometown</label><select id="city" required></select></div>
-<button type="submit">Enter FlowEarth</button><p style="margin-top:12px">Demo progress is saved in this browser using a guest session. All money is fictional.</p></form>
-<aside class="panel"><h2 class="section-title">Where will you live?</h2><div id="city-list"></div></aside></div>
-</section>
-<section id="game" hidden>
-<div class="intro"><h1 id="citizen-name"></h1><p id="citizen-place" class="location"></p></div>
-<div class="statgrid"><div class="stat panel"><h3>Cash</h3><strong id="cash"></strong></div><div class="stat panel"><h3>Savings</h3><strong id="bank"></strong></div><div class="stat panel"><h3>Energy</h3><strong id="energy"></strong><progress id="energy-bar" max="100"></progress></div><div class="stat panel"><h3>Reputation</h3><strong id="rep"></strong></div></div>
-<section class="panel career-panel"><h2 class="section-title">Career &amp; education</h2><div class="career-grid">
-<div><h3>Job board</h3><label for="job">Choose an occupation</label><select id="job"></select><p id="job-info"></p><button type="button" data-action="choose-job" style="margin-top:12px">Apply for job</button><p style="margin-top:9px">New occupations begin at entry level. Previously earned career progress is retained.</p></div>
-<div id="career-detail" class="career-detail"><h2 id="career-title">Unemployed</h2><p id="career-pay">Choose an entry-level job to start earning.</p><div id="career-progress" hidden>
-<p id="career-experience"></p><p id="career-training"></p><p id="career-school"></p><p id="career-raise"></p><p id="career-promotion"></p>
-<div class="career-actions"><button type="button" class="secondary" data-action="train">Job training</button><button type="button" class="secondary" data-action="study">Attend school</button><button type="button" class="secondary" data-action="raise">Request raise</button><button type="button" class="secondary" data-action="promotion">Request promotion</button></div>
-<p style="margin-top:12px">Progression is accelerated for preview testing.</p></div></div>
-</div></section>
+:root{color-scheme:light;--ink:#172b26;--muted:#60746d;--line:#dce5df;--paper:#f5f7f3;--white:#fff;--green:#215b45;--deep:#183d30}*{box-sizing:border-box}body{margin:0;background:var(--paper);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);line-height:1.5}button,input,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}header{background:var(--deep);color:white;padding:19px clamp(20px,5vw,64px);display:flex;align-items:center;justify-content:space-between;gap:15px}header strong{font-size:24px;letter-spacing:-1px}header small{color:#c3dfd0;font-size:12px}main{max-width:1180px;margin:auto;padding:clamp(20px,4vw,40px)}h1,h2,h3,p{margin:0}h1{font:600 clamp(30px,5vw,45px)/1.2 Georgia,serif;letter-spacing:-1px}h2{font-size:18px;letter-spacing:-.4px;margin-bottom:12px}h3{font-size:13px;color:var(--muted);font-weight:650}p{color:var(--muted);font-size:14px}small{font-size:12px;color:var(--muted)}.intro{margin-bottom:18px;display:flex;justify-content:space-between;gap:12px;align-items:center}.intro p{margin-top:5px}.panel{border:1px solid var(--line);border-radius:12px;background:var(--white);padding:20px;min-width:0}.register,.dashboard{display:grid;grid-template-columns:1fr 1fr;gap:16px}.wide{grid-column:1/-1}.field{display:grid;gap:5px;margin:12px 0}.field label{font-weight:650;font-size:13px}input,select{width:100%;border:1px solid #b9c8bd;border-radius:7px;background:white;color:var(--ink);padding:10px;min-height:43px}button{border:1px solid var(--green);border-radius:8px;background:var(--green);color:white;font-weight:650;padding:10px 14px;min-height:42px}button.secondary{color:var(--green);background:white}.buttonrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.cityline{border-top:1px solid var(--line);padding:12px 0}.cityline:first-child{border:0;padding-top:0}.statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}.stat{min-height:92px;padding:14px}.stat strong{display:block;font-size:clamp(18px,3vw,27px);letter-spacing:-.6px;font-variant-numeric:tabular-nums;margin-top:4px}.summary{padding:12px;background:var(--paper);border-radius:8px;margin:10px 0}.summary p{margin:3px 0}.sub{padding-top:13px;margin-top:13px;border-top:1px solid var(--line)}.sub h3{color:var(--ink);font-size:14px}.notice{color:#903b21;background:#fff4e9;border:1px solid #f0d8c8;padding:12px;border-radius:7px;margin:12px 0}.notice:empty{display:none}.status{margin:10px 0;color:#356b4e;font-size:13px}.status:empty{display:none}.activity{list-style:none;padding:0;margin:0}.activity li{border-top:1px solid var(--line);padding:10px 0;display:grid;gap:2px;font-size:13px}.activity li:first-child{border:0}.availability{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:8px 0}.availability label{font-size:11px;color:var(--muted)}.availability input{padding:6px;font-size:12px;min-width:0}.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:12px 0}.week div{border:1px solid var(--line);border-radius:6px;padding:7px 2px;text-align:center;font-size:12px}.week b{display:block}.list{display:grid;gap:8px}.list div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:5px 0;font-size:13px}.list div:last-child{border:0}.muted{color:var(--muted);font-size:12px}.paygrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.paygrid .summary{margin:0}.paygrid strong{font-size:20px}.alert{color:#a24526}.amountrow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}.scrolltable{overflow-x:auto}.scrolltable table{width:100%;min-width:320px;border-collapse:collapse;font-size:12px}.scrolltable td,.scrolltable th{border-bottom:1px solid var(--line);padding:5px;text-align:center}.scrolltable td:first-child{text-align:left}footer{border-top:1px solid var(--line);padding:20px 5vw;max-width:1180px;margin:auto;color:var(--muted);font-size:12px}[hidden]{display:none!important}@media(max-width:750px){.dashboard,.register{grid-template-columns:1fr}.wide{grid-column:auto}.statgrid{grid-template-columns:1fr 1fr}.panel{padding:16px}header{padding:15px}main{padding:20px 13px}.intro{align-items:flex-start}.intro button{font-size:12px}}
+</style></head><body><header><strong>FlowEarth</strong><small>Life simulation · v0.3</small></header>
+<main><div id="error" class="notice" role="alert"></div><div id="status" class="status" aria-live="polite">Connecting to the world…</div>
+<section id="onboarding" hidden><div class="intro"><div><h1>Start a new life.</h1><p>Register a citizen and choose a hometown.</p></div></div><div class="register"><form id="register" class="panel"><h2>Citizen registration</h2><div class="field"><label for="name">Citizen name</label><input id="name" maxlength="32" minlength="2" placeholder="Choose a fictional name" required></div><div class="field"><label for="city">Hometown</label><select id="city" required></select></div><button type="submit">Enter FlowEarth</button><p style="margin-top:12px">Guest progress is saved on the server and tied to this browser.</p></form><aside class="panel"><h2>Where will you live?</h2><div id="city-list"></div></aside></div></section>
+<section id="game" hidden><div class="intro"><div><h1 id="citizen-name"></h1><p id="citizen-place"></p></div><button class="secondary" id="refresh" type="button">Refresh state</button></div>
+<div class="statgrid"><div class="stat panel"><h3>Cash</h3><strong id="cash"></strong></div><div class="stat panel"><h3>Bank accounts</h3><strong id="bank"></strong></div><div class="stat panel"><h3>Energy</h3><strong id="energy"></strong></div><div class="stat panel"><h3>Reputation</h3><strong id="rep"></strong></div></div>
 <div class="dashboard">
-<section class="panel"><h2 class="section-title">Daily life</h2><div class="actions">
-<div class="action"><div><b>Work a shift</b><p id="work-info"></p></div><button type="button" data-action="work">Work</button></div>
-<div class="action"><div><b>Rest at home</b><p id="rest-info"></p></div><button type="button" class="secondary" data-action="rest">Rest</button></div>
-<div><h2 class="section-title">Bank</h2><div class="bankform"><label for="amount">Amount (simulated dollars)</label><input id="amount" inputmode="decimal" type="number" min="0.01" max="1000000000" step="0.01" value="25"><button type="button" data-action="deposit">Deposit</button><button type="button" class="secondary" data-action="withdraw">Withdraw</button></div></div>
-</div></section>
-<section class="panel"><h2 class="section-title">Life journal</h2><ul class="activity" id="activity"></ul></section>
-</div>
-</section>
-</main>
-<footer>Powered by FlowEngine · Simulation preview · All wages, credentials and money are fictional.</footer>
+<section class="panel"><h2>Employment</h2><div id="current-job" class="summary"><strong id="career-title"></strong><p id="career-pay"></p><p id="career-performance"></p><p id="career-gains"></p></div><div class="field"><label for="job">Job board</label><select id="job"></select><p id="job-info"></p></div><div class="field"><label for="paymethod">Pay delivery</label><select id="paymethod"></select></div><div class="buttonrow"><button data-action="choose-job">Apply for job</button><button class="secondary" data-action="change-pay">Change pay delivery</button><button class="secondary" data-action="resign">Resign</button></div><div class="sub"><h3>Weekly work availability (UTC)</h3><p>Set the maximum hours per weekday (0–8). Changes apply to the next workweek.</p><div class="availability" id="availability"></div><button class="secondary" data-action="set-availability">Save availability</button><div id="week" class="week"></div><p id="schedule-info"></p></div></section>
+<section class="panel"><h2>Employer payroll app</h2><div id="payroll-empty"><p>Choose a job to begin earning wages.</p></div><div id="payroll" hidden><p id="payroll-frequency"></p><p id="payroll-date"></p><p id="accrual-date"></p><div class="paygrid"><div class="summary"><h3>Earned take-home</h3><strong id="earned"></strong></div><div class="summary"><h3>Advance available</h3><strong id="advance"></strong></div><div class="summary"><h3>Already advanced</h3><strong id="advanced"></strong></div><div class="summary"><h3>Paycheck remaining</h3><strong id="remaining"></strong></div></div><p style="margin-top:10px">Up to 40% of earned take-home pay may be advanced. Advances reduce your next paycheck.</p><div class="field"><label for="advanceamount">Advance amount (simulated dollars)</label><input id="advanceamount" type="number" inputmode="decimal" min="0.01" step="0.01" value="10"></div><button data-action="advance-pay">Request advance</button><p id="advance-destination" class="muted" style="margin-top:5px"></p></div><div id="pending" class="sub" hidden><h3>Former employer paychecks</h3><div id="pending-list" class="list"></div></div></section>
+<section class="panel"><h2>Career development</h2><div id="career-empty"><p>Employment unlocks training and periodic reviews.</p></div><div id="career-progress" hidden><p id="career-experience"></p><p id="career-training"></p><p id="career-school"></p><p id="career-raise"></p><p id="career-promotion"></p><p id="review-date"></p><div class="buttonrow"><button class="secondary" data-action="train">Job training</button><button class="secondary" data-action="study">Job qualification</button><button class="secondary" data-action="raise">Request raise</button><button class="secondary" data-action="promotion">Request promotion</button></div></div><div id="manager" class="sub" hidden><h3>Management responsibilities</h3><p id="manager-info"></p><div class="scrolltable"><table><thead><tr id="roster-header"><th>Staff</th></tr></thead><tbody id="roster"></tbody></table></div><button data-action="approve-schedule">Approve generated schedule</button><p class="muted">Preview staff are simulated, not other players.</p></div></section>
+<section class="panel"><h2>College &amp; education</h2><p>Professional occupations require the relevant completed degree. Programs have one study day per 24 hours.</p><div class="field"><label for="program">College program</label><select id="program"></select><p id="program-info"></p></div><div class="buttonrow"><button data-action="college-enroll">Enroll</button><button class="secondary" data-action="college-study">Study</button></div><div class="sub"><h3>Education record</h3><div id="degrees" class="list"></div></div></section>
+<section class="panel"><h2>Banking &amp; payments</h2><div class="field"><label for="product">Open a bank account</label><select id="product"></select><p id="product-info"></p></div><button data-action="open-account">Open selected account</button><div class="sub"><div class="field"><label for="account">Your accounts</label><select id="account"></select></div><div id="accounts" class="list"></div><div class="field"><label for="amount">Transfer amount (simulated dollars)</label><input id="amount" type="number" inputmode="decimal" min="0.01" step="0.01" value="25"></div><div class="buttonrow"><button class="secondary" data-action="deposit">Deposit cash</button><button class="secondary" data-action="withdraw">Withdraw cash</button></div></div><div class="sub"><h3 id="card-balance"></h3><button class="secondary" data-action="withdraw-card" style="margin-top:7px">Withdraw card amount</button></div><div class="sub"><h3 id="check-balance"></h3><button class="secondary" data-action="cash-check" style="margin-top:7px">Cash outstanding checks</button></div></section>
+<section class="panel"><h2>Personal stats &amp; life journal</h2><div id="stats" class="list"></div><div class="sub"><h3>Daily life</h3><p id="rest-info"></p><button class="secondary" data-action="rest" style="margin-top:10px">Rest at home</button></div><div class="sub"><h3>Recent activity</h3><ul id="activity" class="activity"></ul></div></section>
+</div></section></main>
+<footer>Powered by FlowEngine · All payroll, banking, education and money are fictional. Shared employers and banks are not yet live.</footer>
 <script nonce="${nonce}">
 'use strict';
 const byId=id=>document.getElementById(id);
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
-let cities=[], jobs=[], citizen=null, busy=false;
+const date=n=>n?new Date(n).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
+const dayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+let world={},citizen=null,busy=false,offset=0;
+function line(parent,label,value){const div=document.createElement('div'),a=document.createElement('span'),b=document.createElement('strong');a.textContent=label;b.textContent=value;div.append(a,b);parent.append(div);}
+function option(select,value,label){const opt=document.createElement('option');opt.value=value;opt.textContent=label;select.append(opt);}
 function setStatus(message,error=''){byId('status').textContent=message;byId('error').textContent=error;}
-function lock(value){busy=value;document.querySelectorAll('button').forEach(button=>button.disabled=value);if(!value&&citizen){for(const action of ['work','train','study','raise','promotion'])document.querySelector('[data-action="'+action+'"]').disabled=!citizen.employment;}}
-function jobInfo(){
- const job=jobs.find(item=>item.id===byId('job').value);if(!job||!citizen)return;
- const city=cities.find(item=>item.id===citizen.cityId),profile=citizen.careerProfiles?.[job.id],role=job.roles[profile?.level??0];
- byId('job-info').textContent=role.title+' · '+money(Math.floor((role.hourly+(profile?.raises??0)*role.raiseStep)*city.wageIndex/100))+'/hour · '+job.credential;
-}
+function lock(value){busy=value;document.querySelectorAll('button').forEach(b=>b.disabled=value);if(!value&&citizen){const e=citizen.employment;for(const action of ['change-pay','resign','advance-pay','train','study','raise','promotion'])document.querySelector('[data-action="'+action+'"]').disabled=!e;document.querySelector('[data-action="approve-schedule"]').disabled=!e?.manager||e.manager.approved;for(const action of ['deposit','withdraw'])document.querySelector('[data-action="'+action+'"]').disabled=!Object.keys(citizen.accounts).length;document.querySelector('[data-action="college-study"]').disabled=!citizen.collegeProgram;document.querySelector('[data-action="cash-check"]').disabled=!citizen.checks.balance;document.querySelector('[data-action="withdraw-card"]').disabled=!citizen.payCard;}}
 async function api(path,method='GET',data){
  const response=await fetch(path,{method,headers:method==='POST'?{'Content-Type':'application/json'}:{},body:data===undefined?undefined:JSON.stringify(data),credentials:'same-origin'});
- const payload=await response.json(); if(!response.ok){if(payload.citizen)show(payload.citizen);throw new Error(payload.error||'Request failed.');}return payload;
+ const payload=await response.json();if(!response.ok){if(payload.citizen)show(payload.citizen);throw new Error(payload.error||'Request failed.');}return payload;
+}
+function jobInfo(){
+ if(!citizen)return;const job=world.jobs.find(j=>j.id===byId('job').value),city=world.cities.find(c=>c.id===citizen.cityId),profile=citizen.careerProfiles[job.id],role=job.roles[profile?.level??0],hourly=Math.floor((role.hourly+(profile?.raises??0)*role.raiseStep)*city.wageIndex/100),degree=world.college.find(p=>p.id===job.degree);
+ byId('job-info').textContent=role.title+' · '+(job.basis==='salary'?money(hourly*40)+'/week salary':money(hourly)+'/hour')+' · '+(job.payDays===7?'Weekly':'Biweekly')+(job.bonus&&!profile?.bonusClaimed?' · '+money(job.bonus)+' sign-on bonus':'')+(degree?' · '+degree.degree+(citizen.college[degree.id]?.graduatedAt?' earned':' required'):'');
+}
+function productInfo(){const product=world.bankProducts.find(p=>p.id===byId('product').value);byId('product-info').textContent=product.type+' · Opening deposit '+money(product.minimum)+' · '+(product.payroll?'Direct deposit accepted':'Savings only in this preview');}
+function programInfo(){const p=world.college.find(p=>p.id===byId('program').value);byId('program-info').textContent=p.degree+' · '+p.sessions+' study days · '+money(p.tuition)+' tuition per day';}
+function populateAccounts(){
+ const account=byId('account'),selected=account.value,paymethod=byId('paymethod');account.replaceChildren();paymethod.replaceChildren();
+ for(const a of Object.values(citizen.accounts)){option(account,a.id,a.bank+' — '+a.name);if(a.payroll)option(paymethod,'bank:'+a.id,a.bank+' — '+a.name);}
+ option(paymethod,'card','Payroll card');option(paymethod,'check','Paper check');
+ if(Object.hasOwn(citizen.accounts,selected))account.value=selected;
+ paymethod.value=citizen.payMethod.kind==='bank'?'bank:'+citizen.payMethod.accountId:citizen.payMethod.kind;
+ const list=byId('accounts');list.replaceChildren();for(const a of Object.values(citizen.accounts))line(list,a.bank+' · '+a.name,money(a.balance));if(!Object.keys(citizen.accounts).length){const p=document.createElement('p');p.textContent='No bank accounts yet.';list.append(p);}
 }
 function show(state){
- citizen=state;byId('onboarding').hidden=!!state;byId('game').hidden=!state;if(!state)return;
- const city=cities.find(item=>item.id===state.cityId);
- byId('citizen-name').textContent=state.name;byId('citizen-place').textContent=[city.name,city.state,city.country].join(' · ');
- byId('cash').textContent=money(state.cash);byId('bank').textContent=money(state.bank);byId('energy').textContent=state.energy+'%';byId('energy-bar').value=state.energy;byId('rep').textContent=state.reputation;
- const employed=state.employment;
- byId('career-title').textContent=employed?employed.title:'Unemployed';
- byId('career-pay').textContent=employed?employed.occupation+' · '+money(employed.hourly)+'/hour':'Choose an entry-level job to start earning.';
- byId('career-progress').hidden=!employed;
- if(employed){
-  byId('career-experience').textContent=employed.totalShifts+' completed shifts · Level '+(employed.level+1)+' of '+employed.levels;
-  byId('career-training').textContent='Job training: '+employed.training+'/'+employed.trainingCap+' · '+money(employed.trainingPay)+' paid per session';
-  byId('career-school').textContent=employed.credential+': '+employed.education+'/'+employed.schoolSessions+(employed.education===employed.schoolSessions?' · Credential earned':' · '+money(employed.tuition)+' per session');
-  byId('career-raise').textContent='Raises: '+employed.raises+'/'+employed.raiseLimit+' · '+employed.shiftsSinceRaise+'/'+employed.raiseShifts+' shifts since last raise';
-  const p=employed.promotion;
-  byId('career-promotion').textContent=p?'Next: '+p.title+' · '+employed.shiftsAtLevel+'/'+p.shifts+' shifts, '+employed.training+'/'+p.training+' training, '+employed.education+'/'+p.education+' education':'Highest preview rank reached.';
-  byId('job').value=employed.jobId;
+ citizen=state;byId('onboarding').hidden=!!state;byId('game').hidden=!state;if(!state)return;offset=state.serverNow-Date.now();
+ const city=world.cities.find(c=>c.id===state.cityId),e=state.employment;
+ byId('citizen-name').textContent=state.name;byId('citizen-place').textContent=[city.name,city.state,city.country].join(' · ');byId('cash').textContent=money(state.cash);byId('bank').textContent=money(state.bank);byId('energy').textContent=state.energy+'%';byId('rep').textContent=state.reputation;
+ byId('career-title').textContent=e?e.title:'Unemployed';byId('career-pay').textContent=e?e.occupation+' · '+(e.basis==='salary'?money(e.weeklySalary)+'/week salary':money(e.hourly)+'/hour'):'Choose an entry-level job.';
+ byId('career-performance').textContent=e?'Performance: '+e.performance+'/100':'';
+ byId('career-gains').textContent=e?'Daily stats: '+Object.entries(e.gains).map(([k,v])=>world.stats[k]+' +'+v).join(' · '):'';
+ if(e)byId('job').value=e.jobId;jobInfo();populateAccounts();
+ for(let i=0;i<7;i++)byId('avail'+i).value=state.availability[i];
+ const week=byId('week');week.replaceChildren();
+ byId('schedule-info').textContent=e?e.weeklyHours+' scheduled hours this week · '+e.hoursWorked+' completed hours. Overtime after 40 hours for hourly jobs.':'Availability determines future scheduled hours.';
+ if(e)for(let i=0;i<7;i++){const d=document.createElement('div'),label=document.createElement('small'),value=document.createElement('b');label.textContent=dayNames[new Date(e.weekStartAt+i*86400000).getUTCDay()];value.textContent=e.schedule[i]+'h';d.append(label,value);week.append(d);}
+ byId('payroll-empty').hidden=!!e;byId('payroll').hidden=!e;
+ if(e){byId('payroll-frequency').textContent=(e.payDays===7?'Weekly':'Biweekly')+' · '+state.payMethodLabel;byId('payroll-date').textContent='Next paycheck: '+date(e.nextPayAt);byId('accrual-date').textContent='Next earnings accrual: '+date(e.nextAccrualAt);byId('earned').textContent=money(e.earnedNet);byId('advance').textContent=money(e.advanceAvailable);byId('advanced').textContent=money(e.advanced);byId('remaining').textContent=money(e.earnedNet-e.advanced);byId('advance-destination').textContent='Advance delivery: '+(state.payMethod.kind==='check'?'Payroll card':state.payMethodLabel);}
+ const pending=byId('pending-list');pending.replaceChildren();byId('pending').hidden=!state.pendingPayroll.length;for(const p of state.pendingPayroll)line(pending,date(p.dueAt),money(p.net-p.advanced));
+ byId('career-empty').hidden=!!e;byId('career-progress').hidden=!e;byId('manager').hidden=!e?.manager;
+ if(e){
+ byId('career-experience').textContent=e.totalDays+' credited employment days · Rank '+(e.level+1)+'/'+e.levels;
+ byId('career-training').textContent='Job training: '+e.training+'/'+e.trainingCap+' · included in regular pay';
+ byId('career-school').textContent=e.credential+': '+e.education+'/'+e.schoolSessions+' · '+money(e.tuition)+' per lesson';
+ byId('career-raise').textContent='Raises: '+e.raises+'/'+e.raiseLimit+' · '+e.daysSinceRaise+'/'+e.raiseDays+' days and '+e.raisePerformance+' performance required';
+ const p=e.promotion;byId('career-promotion').textContent=p?'Next: '+p.title+' · '+e.daysAtLevel+'/'+p.days+' days, '+e.training+'/'+p.training+' training, '+e.education+'/'+p.education+' qualification credits, '+p.performance+' performance':'Highest preview rank.';
+ byId('review-date').textContent='Next review opportunity: '+date(e.nextReviewAt);
+ if(e.manager){byId('manager-info').textContent=(e.manager.approved?'Approved':'Approval due '+date(e.manager.deadline))+' · Missed deadline penalty: '+e.manager.penalty+' points';const body=byId('roster'),head=byId('roster-header');body.replaceChildren();head.replaceChildren();for(const name of ['Staff',...Array.from({length:7},(_,i)=>dayNames[new Date(e.manager.deadline+i*86400000).getUTCDay()])]){const th=document.createElement('th');th.textContent=name;head.append(th);}for(const staff of e.manager.roster){const tr=document.createElement('tr');for(const value of [staff.name,...staff.hours]){const td=document.createElement('td');td.textContent=value;tr.append(td);}body.append(tr);}}
  }
- jobInfo();
- byId('work-info').textContent=employed?money(employed.shift.net)+' take-home · 8-hour shift · 25% energy':'Apply for a job to begin working.';
- for(const action of ['work','train','study','raise','promotion'])document.querySelector('[data-action="'+action+'"]').disabled=busy||!employed;
- byId('rest-info').textContent=money(city.rest)+' · restore up to 50% energy';
- const list=byId('activity');list.replaceChildren();
- for(const event of state.activity){
-  const li=document.createElement('li'),text=document.createElement('span'),time=document.createElement('small');
-  text.textContent=event.text;time.textContent=new Date(event.at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});li.append(text,time);list.append(li);
- }
+ if(state.collegeProgram)byId('program').value=state.collegeProgram;programInfo();productInfo();const degrees=byId('degrees');degrees.replaceChildren();for(const [id,c] of Object.entries(state.college)){const program=world.college.find(p=>p.id===id);line(degrees,program.degree,c.graduatedAt?'Graduated':c.credits+'/'+program.sessions);}
+ byId('card-balance').textContent='Payroll card: '+money(state.payCard);byId('check-balance').textContent=state.checks.count+' outstanding checks · '+money(state.checks.balance);
+ const stats=byId('stats');stats.replaceChildren();for(const [k,v] of Object.entries(state.stats))line(stats,world.stats[k]||k,String(v));if(!Object.keys(state.stats).length){const p=document.createElement('p');p.textContent='Your job-related stats develop each employment day.';stats.append(p);}
+ byId('rest-info').textContent=money(city.rest)+' · Restore up to 50% energy.';
+ const activity=byId('activity');activity.replaceChildren();for(const event of state.activity){const li=document.createElement('li'),text=document.createElement('span'),time=document.createElement('small');text.textContent=event.text;time.textContent=date(event.at);li.append(text,time);activity.append(li);}
+ if(!busy)lock(false);
 }
 async function initialize(){
- try {
-  ({cities,jobs}=await api('/api/world'));
-  for(const job of jobs){const opt=document.createElement('option');opt.value=job.id;opt.textContent=job.name;byId('job').append(opt);}
-  for(const city of cities){
-   const opt=document.createElement('option');opt.value=city.id;opt.textContent=city.name+', '+city.state;byId('city').append(opt);
-   const row=document.createElement('div');row.className='cityline';const name=document.createElement('strong');name.textContent=city.name+', '+city.state;const desc=document.createElement('p');desc.textContent=city.description;const details=document.createElement('small');details.textContent=city.wageIndex+'% base wage · '+city.taxPercent+'% tax · '+money(city.rest)+' rest';row.append(name,desc,details);byId('city-list').append(row);
-  }
-  show((await api('/api/citizen')).citizen);setStatus('');
- } catch(e){setStatus('','Unable to connect. Refresh to try again.');}
+ try{world=await api('/api/world');for(const c of world.cities){option(byId('city'),c.id,c.name+', '+c.state);const row=document.createElement('div');row.className='cityline';const title=document.createElement('strong'),p=document.createElement('p');title.textContent=c.name+', '+c.state;p.textContent=c.description+' · '+c.wageIndex+'% wage index · '+c.taxPercent+'% tax';row.append(title,p);byId('city-list').append(row);}
+ for(const job of world.jobs)option(byId('job'),job.id,job.name);for(const p of world.college)option(byId('program'),p.id,p.name);for(const p of world.bankProducts)option(byId('product'),p.id,p.bank+' — '+p.name);
+ for(let i=0;i<7;i++){const label=document.createElement('label'),input=document.createElement('input');label.textContent=dayNames[i];input.id='avail'+i;input.type='number';input.min=0;input.max=8;input.step=1;label.append(input);byId('availability').append(label);}
+ show((await api('/api/citizen')).citizen);setStatus('');}catch(e){setStatus('','Unable to connect. Refresh to try again.');}
 }
-byId('register').addEventListener('submit',async event=>{
- event.preventDefault();if(busy)return;lock(true);setStatus('Registering…');
- try{const result=await api('/api/citizen','POST',{name:byId('name').value,cityId:byId('city').value});show(result.citizen);setStatus('Welcome to FlowEarth.');}
- catch(e){setStatus('',e.message);}finally{lock(false);}
-});
-byId('job').addEventListener('change',jobInfo);
-for(const button of document.querySelectorAll('[data-action]'))button.addEventListener('click',async()=>{
- if(busy||!citizen)return;const action=button.dataset.action;let amount=0;
- if(action==='deposit'||action==='withdraw'){
-  const text=byId('amount').value;if(!/^\\d+(?:\\.\\d{1,2})?$/.test(text)){setStatus('','Enter a positive amount with up to two decimal places.');return;}
-  amount=Math.round(Number(text)*100);if(!Number.isSafeInteger(amount)||amount<=0){setStatus('','Enter a positive amount.');return;}
- }
- lock(true);setStatus('Updating your citizen…');try{show((await api('/api/action','POST',{action,amount,jobId:action==='choose-job'?byId('job').value:undefined})).citizen);setStatus('Progress saved.');}catch(e){setStatus('',e.message);}finally{lock(false);}
+byId('register').addEventListener('submit',async event=>{event.preventDefault();if(busy)return;lock(true);setStatus('Registering…');try{show((await api('/api/citizen','POST',{name:byId('name').value,cityId:byId('city').value})).citizen);setStatus('Welcome to FlowEarth.');}catch(e){setStatus('',e.message);}finally{lock(false);}});
+byId('job').addEventListener('change',jobInfo);byId('program').addEventListener('change',programInfo);byId('product').addEventListener('change',productInfo);
+byId('refresh').addEventListener('click',async()=>{if(busy)return;lock(true);try{show((await api('/api/citizen')).citizen);setStatus('State refreshed.');}catch(e){setStatus('',e.message);}finally{lock(false);}});
+for(const button of document.querySelectorAll('[data-action]'))button.addEventListener('click',async()=>{if(busy||!citizen)return;const action=button.dataset.action,payload={action};
+ if(['deposit','withdraw','advance-pay','withdraw-card'].includes(action)){const value=byId(action==='advance-pay'?'advanceamount':'amount').value;if(!/^\\d+(?:\\.\\d{1,2})?$/.test(value)){setStatus('','Enter a positive amount with up to two decimal places.');return;}payload.amount=Math.round(Number(value)*100);if(!Number.isSafeInteger(payload.amount)||payload.amount<=0){setStatus('','Enter a positive amount.');return;}}
+ if(action==='choose-job')payload.jobId=byId('job').value;if(action==='choose-job'||action==='change-pay')payload.payMethod=byId('paymethod').value;if(action==='college-enroll')payload.programId=byId('program').value;if(action==='open-account')payload.productId=byId('product').value;if(action==='deposit'||action==='withdraw')payload.accountId=byId('account').value;if(action==='set-availability')payload.availability=Array.from({length:7},(_,i)=>Number(byId('avail'+i).value));
+ lock(true);setStatus('Updating…');try{show((await api('/api/action','POST',payload)).citizen);setStatus('Progress saved.');}catch(e){setStatus('',e.message);}finally{lock(false);}
 });
 initialize();
 </script></body></html>`;

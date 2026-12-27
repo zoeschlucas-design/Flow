@@ -1,4 +1,4 @@
-name: FlowEarth career preview
+name: FlowEarth payroll preview
 on:
   push:
     branches: [feat/cloudflare-sdk]
@@ -71,13 +71,13 @@ jobs:
               return data
           name = "flowearth-preview"
           # Guard against overwriting an unrelated or newer deployment.
-          # This update is explicitly based on our verified first preview.
+          # This update is explicitly based on our verified career preview.
           result = get("/workers/scripts/" + name + "/deployments").get("result") or {}
           deployments = result.get("deployments")
           if not isinstance(deployments, list) or not deployments:
               raise SystemExit("Existing preview deployment not found")
           versions = deployments[0].get("versions") or []
-          expected = "7a483d5d-be44-4e94-8071-2a0de8376e35"
+          expected = "ab569290-af96-4e65-9faa-9bb8f9458b8e"
           if len(versions) != 1 or versions[0].get("version_id") != expected or versions[0].get("percentage") != 100:
               raise SystemExit("Preview version changed; refusing to overwrite")
           subdomain = (get("/workers/subdomain").get("result") or {}).get("subdomain")

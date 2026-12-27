@@ -12,7 +12,7 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.2.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.3.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
@@ -42,26 +42,42 @@ async function action(action,extra={}){
  assert.equal(response.status,200,`Action ${action} failed: ${payload.error||response.status}`);
  return payload.citizen;
 }
-const noJob=await req('/api/action','POST',{action:'work'});
-assert.equal(noJob.status,409);
-let state=await action('choose-job',{jobId:'retail'});
-assert.equal(state.employment.title,'Retail associate');assert.equal(state.employment.hourly,1350);
-console.log('PASS entry-level job selection');
-state=await action('work');assert.equal(state.cash,34720);assert.equal(state.energy,75);assert.equal(state.reputation,1);
-console.log('PASS FlowEngine work transaction');
-state=await action('work');state=await action('work');
-state=await action('raise');assert.equal(state.employment.hourly,1395);assert.equal(state.employment.raises,1);
-console.log('PASS FlowEngine raise and new hourly wage');
-state=await action('train');assert.equal(state.employment.training,1);assert.equal(state.cash,56671);
-console.log('PASS paid on-the-job training');
-state=await action('rest');assert.equal(state.energy,65);assert.equal(state.cash,55771);
-state=await action('work');state=await action('promotion');
-assert.equal(state.employment.title,'Shift supervisor');assert.equal(state.employment.hourly,1755);
-console.log('PASS FlowEngine promotion');
-state=await action('study');assert.equal(state.employment.education,1);assert.equal(state.cash,63615);
-console.log('PASS school and education progress');
-state=await action('deposit',{amount:5000});assert.equal(state.cash,58615);assert.equal(state.bank,5000);
-console.log('PASS FlowEngine bank transaction');
-const loaded=await req('/api/citizen');assert.deepEqual((await loaded.json()).citizen,state);
+const world=await (await req('/api/world')).json();
+assert.equal(world.jobs.length,14);assert.equal(world.bankProducts.length,6);assert.equal(world.college.length,5);
+console.log('PASS realistic career and bank catalog');
+async function reject(action,extra={}){
+ await sleep(1100);
+ const result=await req('/api/action','POST',{action,...extra});
+ assert.equal(result.status,409,action);
+}
+await reject('work');
+await reject('choose-job',{jobId:'engineering',payMethod:'card'});
+console.log('PASS old daily payment removed and college prerequisite enforced');
+let state=await action('open-account',{productId:'northland-checking'});
+assert.equal(state.cash,24500);assert.equal(state.accounts['northland-checking'].balance,500);
+state=await action('choose-job',{jobId:'logistics',payMethod:'bank:northland-checking'});
+assert.equal(state.employment.payDays,7);assert.equal(state.payroll.nextPayAt-state.payroll.lastAccruedAt,7*86400000);
+assert.equal(state.accounts['northland-checking'].balance,5500);assert.equal(state.payroll.net,0);
+console.log('PASS weekly employment, one-time bonus, direct deposit and payroll alarm setup');
+await reject('advance-pay',{amount:1});await reject('raise');
+console.log('PASS no unearned advances or premature raise');
+state=await action('set-availability',{availability:[0,8,8,8,8,8,0]});assert.deepEqual(state.availability,[0,8,8,8,8,8,0]);
+state=await action('train');assert.equal(state.careerProfiles.logistics.training,1);
+assert.equal(state.accounts['northland-checking'].balance,5500);
+console.log('PASS availability and training without immediate wage payment');
+state=await action('college-enroll',{programId:'engineering'});state=await action('college-study');
+assert.equal(state.college.engineering.credits,1);
+console.log('PASS college enrollment and study');
+state=await action('deposit',{accountId:'northland-checking',amount:1000});
+assert.equal(state.accounts['northland-checking'].balance,6500);
+state=await action('choose-job',{jobId:'retail',payMethod:'check'});
+assert.equal(state.employment.payDays,14);assert.equal(state.payMethod.kind,'check');
+assert.equal(state.payroll.nextPayAt-state.payroll.lastAccruedAt,14*86400000);
+assert.equal(state.checks.balance,0);assert.equal(state.accounts['northland-checking'].balance,6500);
+console.log('PASS biweekly pay, paper check option and preserved savings');
+state=await action('resign');assert.equal(state.employment,null);
+const loaded=await req('/api/citizen');
+const {serverNow:ignored,...saved}=(await loaded.json()).citizen;
+const {serverNow:ignored2,...expected}=state;assert.deepEqual(saved,expected);
 const isolated=await req('/api/citizen','GET',undefined,false);assert.equal((await isolated.json()).citizen,null);
-console.log('PASS saved citizen reload and guest isolation');
+console.log('PASS saved citizen reload, alarm cancellation and guest isolation');

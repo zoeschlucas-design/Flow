@@ -1,149 +1,279 @@
 import { runFlow } from '../../sdk/cloudflare/runtime.mjs';
-import { JOBS, jobById, initialCareer, employmentDetails, payForHours, SHIFT_HOURS, TRAINING_HOURS, TRAINING_CAP, SCHOOL_SESSIONS } from './jobs.mjs';
-
-export const MAX_BALANCE = 100_000_000_000;
-export const CITIES = Object.freeze([
-  Object.freeze({ id:'brookfield', name:'Brookfield', state:'Westridge', country:'Northland', description:'A quieter inland town with lower living costs.', wageIndex:90, taxPercent:10, rest:900 }),
-  Object.freeze({ id:'millhaven', name:'Millhaven', state:'Westridge', country:'Northland', description:'A regional manufacturing and trade center.', wageIndex:100, taxPercent:15, rest:1500 }),
-  Object.freeze({ id:'port-mason', name:'Port Mason', state:'Eastshore', country:'Northland', description:'A busy coastal city with higher pay and expenses.', wageIndex:115, taxPercent:20, rest:2400 }),
+import { DAY, REVIEW_INTERVAL, JOBS, COLLEGE, STAT_NAMES, jobById, programById, initialCareer, employmentDetails, scorePerformance, weeklyHours, makeSchedule, DEFAULT_AVAILABILITY, dayEarnings, TRAINING_CAP, SCHOOL_SESSIONS } from './jobs.mjs';
+import { BANK_PRODUCTS, bankProduct, totalBank, paymentLabel, validateMethod } from './banks.mjs';
+export { DAY, JOBS, COLLEGE, STAT_NAMES, BANK_PRODUCTS };
+export const MAX_BALANCE=100_000_000_000;
+export const CITIES=Object.freeze([
+ Object.freeze({id:'brookfield',name:'Brookfield',state:'Westridge',country:'Northland',description:'A quieter inland town with lower living costs.',wageIndex:90,taxPercent:10,rest:900}),
+ Object.freeze({id:'millhaven',name:'Millhaven',state:'Westridge',country:'Northland',description:'A regional manufacturing and trade center.',wageIndex:100,taxPercent:15,rest:1500}),
+ Object.freeze({id:'port-mason',name:'Port Mason',state:'Eastshore',country:'Northland',description:'A busy coastal city with higher pay and expenses.',wageIndex:115,taxPercent:20,rest:2400}),
 ]);
-export { JOBS };
-const cityById = id => CITIES.find(city => city.id === id);
-const ACTIONS = new Set(['work','rest','deposit','withdraw','choose-job','train','study','raise','promotion']);
-const CAREER_ACTIONS = new Set(['work','train','study','raise','promotion']);
-const safeInt = (n, low, high) => Number.isSafeInteger(n) && n >= low && n <= high;
-export const ERRORS = Object.freeze({
-  energy:'You need more energy before doing that.',
-  full:'You are already fully rested.',
-  funds:'You do not have enough money for this action.',
-  limit:'This account has reached the preview balance limit.',
-  unknown:'That action is not supported.',
-  reputation:'This citizen has reached the preview experience limit.',
-  unemployed:'Choose an entry-level job first.',
-  'already employed':'You already work in that occupation.',
-  experience:'You need more successful shifts to qualify.',
-  training:'Complete the required on-the-job training first.',
-  education:'Complete the required school credential first.',
-  'raise limit':'You have reached the raise limit for this position. Aim for a promotion.',
-  'promotion limit':'You have reached the highest position in this preview career.',
-  'learning limit':'You have already completed this learning requirement.',
-});
-
-export function createCitizen(name, cityId, now = Date.now()) {
-  if (typeof name !== 'string') throw new TypeError('Choose a citizen name.');
-  name = name.trim();
-  if (!/^\p{L}[\p{L}\p{M}\p{N} .'-]{1,31}$/u.test(name)) throw new TypeError('Use 2–32 letters, numbers, spaces, apostrophes or hyphens.');
-  if (!cityById(cityId)) throw new TypeError('Choose an available hometown.');
-  return { name, cityId, cash:25000, bank:0, energy:100, reputation:0, jobId:null, careerProfiles:{}, lastActionAt:0, activity:[{ at:now, kind:'arrival', text:'Registered as a new citizen.' }] };
-}
-
-// Existing citizens retain every balance, energy point and journal entry.
-export function normalizeCitizen(citizen){
-  return { ...citizen, jobId:citizen.jobId??null, careerProfiles:citizen.careerProfiles??{} };
-}
-export function publicCitizen(citizen){
-  if(!citizen)return null;
-  const normalized=normalizeCitizen(citizen);
-  return {...normalized,employment:employmentDetails(normalized,cityById(normalized.cityId))};
-}
-export function parseAction(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || !ACTIONS.has(value.action)) throw new TypeError('Choose an available action.');
-  if(value.action==='choose-job'){
-    if(!jobById(value.jobId))throw new TypeError('Choose an available occupation.');
-    return {action:value.action,jobId:value.jobId,amount:0};
-  }
-  const transfers = value.action === 'deposit' || value.action === 'withdraw';
-  const amount = transfers ? value.amount : 0;
-  if (!safeInt(amount, transfers ? 1 : 0, MAX_BALANCE)) throw new TypeError('Enter a positive amount in whole cents.');
-  return { action:value.action, amount };
-}
-
-function runRule(modules,name,inputs,keys){
-  const [status,...values]=runFlow(modules[name],inputs).trimEnd().split('\n');
-  if(status!=='ok'){
-    if(!Object.hasOwn(ERRORS,status))throw new Error('Unknown engine status.');
-    return {status};
-  }
-  if(values.length!==keys.length)throw new Error('Invalid engine result length.');
-  const result={status};
-  for(const [i,key] of keys.entries()){
-    if(!/^\d+$/.test(values[i]))throw new Error('Malformed engine result.');
-    result[key]=Number(values[i]);
-    if(!Number.isSafeInteger(result[key]))throw new Error('Invalid engine integer.');
-  }
-  return result;
-}
-function assertCareer(profile,job){
-  const role=job.roles[profile.level];
-  if(!role || !safeInt(profile.raises,0,role.maxRaises) || !safeInt(profile.training,0,TRAINING_CAP) || !safeInt(profile.education,0,SCHOOL_SESSIONS) ||
-     !['shiftsAtLevel','shiftsSinceRaise','totalShifts'].every(key=>safeInt(profile[key],0,1_000_000)))throw new Error('Invalid stored career');
-}
-function record(next,citizen,action,text,now){
-  if (!safeInt(next.cash,0,MAX_BALANCE) || !safeInt(next.bank,0,MAX_BALANCE) ||
-      !safeInt(next.energy,0,100) || !safeInt(next.reputation,0,1_000_000)) throw new Error('Engine result outside expected range.');
-  next.lastActionAt=now;
-  next.activity=[{at:now,kind:action,text},...citizen.activity].slice(0,8);
-  return {status:'ok',citizen:next};
-}
+const cityById=id=>CITIES.find(city=>city.id===id);
+const safeInt=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 const fmt=cents=>'$'+(cents/100).toFixed(2);
-
-export function transition(modules, original, command, now = Date.now()) {
-  const {action,amount,jobId}=parseAction(command);
-  const citizen=normalizeCitizen(original);
-  const city=cityById(citizen.cityId);
-  if (!city || !safeInt(citizen.cash,0,MAX_BALANCE) || !safeInt(citizen.bank,0,MAX_BALANCE) ||
-      !safeInt(citizen.energy,0,100) || !safeInt(citizen.reputation,0,1_000_000)) throw new Error('Invalid stored citizen.');
-  let next={...citizen,careerProfiles:{...citizen.careerProfiles}}, text;
-  if(action==='choose-job'){
-    if(citizen.jobId===jobId)return {status:'already employed',citizen};
-    const job=jobById(jobId), profile=next.careerProfiles[jobId]??initialCareer();
-    assertCareer(profile,job);
-    next.jobId=jobId;
-    next.careerProfiles[jobId]=profile;
-    return record(next,citizen,action,`Started work as ${job.roles[profile.level].title} in ${job.name}.`,now);
-  }
-  if(CAREER_ACTIONS.has(action)){
-    const job=jobById(citizen.jobId);
-    if(!job)return {status:'unemployed',citizen};
-    const profile={...(citizen.careerProfiles[job.id]??initialCareer())};
-    assertCareer(profile,job);const role=job.roles[profile.level];
-    let rule;
-    if(action==='work'){
-      if(citizen.reputation>=1_000_000||profile.totalShifts>=1_000_000)return {status:'reputation',citizen};
-      const pay=payForHours(job,profile,city,SHIFT_HOURS);
-      rule=runRule(modules,'work',[citizen.cash,citizen.energy,citizen.reputation,pay.gross,pay.tax],['cash','energy','reputation']);
-      if(rule.status!=='ok')return {status:rule.status,citizen};
-      Object.assign(next,{cash:rule.cash,energy:rule.energy,reputation:rule.reputation});
-      profile.shiftsAtLevel++;profile.shiftsSinceRaise++;profile.totalShifts++;
-      text=`${role.title}: completed an 8-hour shift, ${fmt(pay.gross)} earned, ${fmt(pay.tax)} taxed.`;
-    }else if(action==='train'||action==='study'){
-      const training=action==='train', key=training?'training':'education';
-      const cost=training?-payForHours(job,profile,city,TRAINING_HOURS).net:job.tuition;
-      rule=runRule(modules,'learning',[citizen.cash,citizen.energy,profile[key],cost,training?10:20,training?TRAINING_CAP:SCHOOL_SESSIONS],['cash','energy','credits']);
-      if(rule.status!=='ok')return {status:rule.status,citizen};
-      next.cash=rule.cash;next.energy=rule.energy;profile[key]=rule.credits;
-      text=training?`Completed paid on-the-job training: ${fmt(-cost)} earned.`:
-        profile.education===SCHOOL_SESSIONS?`Earned ${job.credential}.`:`Completed a school session toward ${job.credential}.`;
-    }else if(action==='raise'){
-      rule=runRule(modules,'raise',[profile.raises,profile.shiftsSinceRaise,role.raiseShifts,role.maxRaises],['raises']);
-      if(rule.status!=='ok')return {status:rule.status,citizen};
-      profile.raises=rule.raises;profile.shiftsSinceRaise=0;
-      text=`Earned a raise as ${role.title}.`;
-    }else{
-      rule=runRule(modules,'promotion',[profile.level,job.roles.length-1,profile.shiftsAtLevel,role.promotionShifts,profile.training,role.promotionTraining,profile.education,role.promotionEducation],['level']);
-      if(rule.status!=='ok')return {status:rule.status,citizen};
-      profile.level=rule.level;profile.raises=0;profile.shiftsAtLevel=0;profile.shiftsSinceRaise=0;profile.training=0;
-      text=`Promoted to ${job.roles[profile.level].title}.`;
-    }
-    assertCareer(profile,job);
-    next.careerProfiles[job.id]=profile;
-    return record(next,citizen,action,text,now);
-  }
-  const rule=action==='rest'?runRule(modules,'rest',[citizen.cash,citizen.energy,city.rest],['cash','energy']):
-    runRule(modules,'bank',[citizen.cash,citizen.bank,action==='deposit'?amount:-amount],['cash','bank']);
-  if(rule.status!=='ok')return {status:rule.status,citizen};
-  next.cash=rule.cash;if(rule.energy!==undefined)next.energy=rule.energy;if(rule.bank!==undefined)next.bank=rule.bank;
-  text=action==='rest'?`Rested for ${fmt(city.rest)}.`:
-    action==='deposit'?`Deposited ${fmt(amount)} into savings.`:`Withdrew ${fmt(amount)} from savings.`;
-  return record(next,citizen,action,text,now);
+const ACTIONS=new Set(['work','rest','deposit','withdraw','choose-job','resign','train','study','raise','promotion','college-enroll','college-study','open-account','change-pay','advance-pay','cash-check','withdraw-card','set-availability','approve-schedule']);
+export const ERRORS=Object.freeze({
+ energy:'You need more energy before doing that.',full:'You are already fully rested.',funds:'Insufficient available funds.',limit:'A preview balance limit was reached.',
+ unknown:'That action is not supported.',reputation:'Experience limit reached.',unemployed:'Choose an entry-level job first.',
+ 'already employed':'You already work in that occupation.',experience:'You need more completed employment days.',
+ training:'Complete the required job training first.',education:'Complete the required job credential first.',degree:'Complete the required college degree before applying.',
+ performance:'Your job-specific performance score is below the required threshold.',
+ 'raise limit':'You have reached the raise limit for this position. Aim for a promotion.',
+ 'promotion limit':'You have reached the highest position in this preview career.',
+ 'learning limit':'You have completed this learning requirement.',
+ 'review time':'Performance reviews are available every 72 hours.',
+ 'learning time':'You can complete one of these sessions every 24 hours.',
+ 'daily pay':'Wages accrue automatically on completed workdays. Use the payroll app for early access.',
+ 'no account':'Open or select a bank account first.', 'account exists':'You already have that account.',
+ 'pay method':'Select an eligible direct-deposit account, payroll card, or paper check.',
+ 'advance limit':'You may advance only up to 40% of current earned take-home pay, less prior advances.',
+ 'no checks':'You have no outstanding paper checks.',
+ 'no program':'Enroll in a college program first.', 'program complete':'You already earned this degree.',
+ 'pending payroll':'Settle your outstanding payroll before changing jobs.',
+ 'not manager':'Only a management role can approve staff schedules.', 'already approved':'You already approved the upcoming schedule.',
+});
+function newPayroll(job,career,stats,availability,now){
+ const performance=scorePerformance(job,career,stats);
+ const target=Math.max(job.basis==='hourly'?24:40,weeklyHours(performance,job.basis));
+ return {startedAt:now,lastAccruedAt:now,nextPayAt:now+job.payDays*DAY,weekDay:0,weekNumber:0,weeklyHours:target,schedule:makeSchedule(now,availability,target),managerApprovedForWeek:null,hoursWorked:0,gross:0,tax:0,net:0,advanced:0};
+}
+export function normalizeCitizen(original,now=Date.now()){
+ if(original.schemaVersion===3)return original;
+ const profiles={};
+ for(const [id,old] of Object.entries(original.careerProfiles??{})){
+   if(!jobById(id))continue;
+   profiles[id]={...initialCareer(),level:old.level??0,raises:old.raises??0,daysAtLevel:old.daysAtLevel??old.shiftsAtLevel??0,daysSinceRaise:old.daysSinceRaise??old.shiftsSinceRaise??0,totalDays:old.totalDays??old.totalShifts??0,training:old.training??0,education:old.education??0,bonusClaimed:true};
+ }
+ const accounts={};
+ if(original.bank>0)accounts['legacy-savings']={id:'legacy-savings',name:'Legacy savings',bank:'Foundation Bank',type:'Savings',payroll:true,balance:original.bank};
+ const citizen={...original,schemaVersion:3,availability:[...DEFAULT_AVAILABILITY],jobId:original.jobId??null,careerProfiles:profiles,stats:{},accounts,bank:totalBank(accounts),payCard:0,checks:{balance:0,count:0},payMethod:{kind:'check'},payroll:null,pendingPayroll:[],college:{},collegeProgram:null,lastCollegeStudyAt:null,nextReviewAt:null,payrollBlocked:false};
+ const job=jobById(citizen.jobId);
+ if(job){
+   citizen.careerProfiles[job.id]??={...initialCareer(),bonusClaimed:true};
+   citizen.payroll=newPayroll(job,citizen.careerProfiles[job.id],citizen.stats,citizen.availability,now);
+   citizen.nextReviewAt=now+REVIEW_INTERVAL;
+ }else citizen.jobId=null;
+ return citizen;
+}
+export function createCitizen(name,cityId,now=Date.now()){
+ if(typeof name!=='string')throw new TypeError('Choose a citizen name.');
+ name=name.trim();if(!/^\p{L}[\p{L}\p{M}\p{N} .'-]{1,31}$/u.test(name))throw new TypeError('Use 2–32 letters, numbers, spaces, apostrophes or hyphens.');
+ if(!cityById(cityId))throw new TypeError('Choose an available hometown.');
+ return normalizeCitizen({name,cityId,cash:25000,bank:0,energy:100,reputation:0,jobId:null,careerProfiles:{},lastActionAt:0,activity:[{at:now,kind:'arrival',text:'Registered as a new citizen.'}]},now);
+}
+export function publicCitizen(original,now=Date.now()){
+ if(!original)return null;
+ const c=normalizeCitizen(original,now);
+ return {...c,employment:employmentDetails(c,cityById(c.cityId),now),payMethodLabel:paymentLabel(c),serverNow:now};
+}
+export function parseAction(value){
+ if(!value||typeof value!=='object'||Array.isArray(value)||!ACTIONS.has(value.action))throw new TypeError('Choose an available action.');
+ const {action}=value;
+ if(action==='choose-job'&&!jobById(value.jobId))throw new TypeError('Choose an available occupation.');
+ if(action==='college-enroll'&&!programById(value.programId))throw new TypeError('Choose an available college program.');
+ if(action==='open-account'&&!bankProduct(value.productId))throw new TypeError('Choose an available bank account.');
+ if(action==='set-availability'&&(!Array.isArray(value.availability)||value.availability.length!==7||!value.availability.every(v=>safeInt(v,0,8))))throw new TypeError('Enter seven daily availability values from 0 to 8 hours.');
+ const needsAmount=['deposit','withdraw','advance-pay','withdraw-card'].includes(action);
+ const amount=needsAmount?value.amount:0;
+ if(!safeInt(amount,needsAmount?1:0,MAX_BALANCE))throw new TypeError('Enter a positive amount in whole cents.');
+ return {action,amount,jobId:value.jobId,programId:value.programId,productId:value.productId,accountId:value.accountId,payMethod:value.payMethod,availability:value.availability};
+}
+function runRule(modules,name,inputs,keys){
+ const [status,...values]=runFlow(modules[name],inputs).trimEnd().split('\n');
+ if(status!=='ok'){if(!Object.hasOwn(ERRORS,status))throw new Error('Unknown engine status: '+status);return {status};}
+ if(values.length!==keys.length)throw new Error('Invalid engine result length.');
+ const result={status};
+ for(const [i,key] of keys.entries()){if(!/^\d+$/.test(values[i]))throw new Error('Malformed engine result.');result[key]=Number(values[i]);if(!Number.isSafeInteger(result[key]))throw new Error('Invalid engine integer.');}
+ return result;
+}
+function journal(c,kind,text,at){c.activity=[{at,kind,text},...c.activity].slice(0,12);}
+function finish(c,action,text,now){
+ c.bank=totalBank(c.accounts);
+ if(!safeInt(c.cash,0,MAX_BALANCE)||!safeInt(c.payCard,0,MAX_BALANCE)||!safeInt(c.checks.balance,0,MAX_BALANCE)||!safeInt(c.energy,0,100)||!safeInt(c.reputation,0,1_000_000))throw new Error('Invalid state');
+ c.lastActionAt=now;journal(c,action,text,now);return {status:'ok',citizen:c};
+}
+function clone(c){return structuredClone(c);}
+function credit(modules,c,method,amount){
+ if(!safeInt(amount,0,MAX_BALANCE))return false;
+ if(amount===0)return true;
+ const account=method?.kind==='bank'?c.accounts[method.accountId]:null;
+ if(method?.kind==='bank'&&!account)return false;
+ const balance=account?account.balance:method?.kind==='card'?c.payCard:c.checks.balance;
+ const r=runRule(modules,'pay',[balance,amount,1],['balance']);
+ if(r.status!=='ok')return false;
+ if(account)account.balance=r.balance;
+ else if(method?.kind==='card')c.payCard=r.balance;
+ else {c.checks.balance=r.balance;c.checks.count++;}
+ c.bank=totalBank(c.accounts);
+ return true;
+}
+function assertProfile(profile,job){
+ const role=job.roles[profile.level];
+ if(!role||!safeInt(profile.raises,0,role.maxRaises)||!safeInt(profile.training,0,TRAINING_CAP)||!safeInt(profile.education,0,SCHOOL_SESSIONS)||!['daysAtLevel','daysSinceRaise','totalDays'].every(k=>safeInt(profile[k],0,1_000_000)))throw new Error('Invalid career profile');
+}
+function accruedPayment(modules,c,payroll,method,at,description){
+ const due=payroll.net-payroll.advanced;
+ if(!credit(modules,c,method,due))return false;
+ journal(c,'payday',description+': '+fmt(due)+' to '+paymentLabel(c,method)+' ('+fmt(payroll.advanced)+' already advanced).',at);
+ return true;
+}
+// Idempotent daily settlement: apply only completed 24-hour periods from the
+// persisted cursor. All resulting balances, schedules, stats and the cursor
+// are committed together by the host's Durable Object transaction.
+export function settleEmployment(modules,original,now=Date.now()){
+ let c=normalizeCitizen(original,now);
+ const duePending=c.pendingPayroll.some(p=>p.dueAt<=now);
+ const dueActive=c.payroll&&c.payroll.lastAccruedAt+DAY<=now;
+ if(!duePending&&!dueActive)return c;
+ c=clone(c);
+ // Final paychecks retain the former employer's regular payday and destination.
+ const pending=[];
+ for(const p of c.pendingPayroll){
+   if(p.dueAt>now||!accruedPayment(modules,c,p,p.method,p.dueAt,'Final paycheck'))pending.push(p);
+ }
+ c.pendingPayroll=pending;c.payrollBlocked=pending.some(p=>p.dueAt<=now);
+ if(!c.payroll)return c;
+ const job=jobById(c.jobId),p=c.payroll,profile=c.careerProfiles[job.id],city=cityById(c.cityId);
+ assertProfile(profile,job);
+ // Bound catch-up per invocation; an overdue cursor schedules another alarm.
+ for(let n=0;n<28 && p.lastAccruedAt+DAY<=now;n++){
+   const at=p.lastAccruedAt+DAY,earned=dayEarnings(job,profile,city,p);
+   const next={...p,gross:p.gross+earned.gross,tax:p.tax+earned.tax,net:p.net+earned.net,hoursWorked:p.hoursWorked+earned.hours,lastAccruedAt:at,weekDay:p.weekDay+1};
+   if(next.net>MAX_BALANCE){c.payrollBlocked=true;break;}
+   if(at>=next.nextPayAt){
+     if(!accruedPayment(modules,c,next,c.payMethod,next.nextPayAt,'Regular paycheck')){c.payrollBlocked=true;break;}
+     next.gross=0;next.tax=0;next.net=0;next.advanced=0;next.nextPayAt+=job.payDays*DAY;
+   }
+   for(const [key,gain] of Object.entries(job.gains)){
+     c.stats[key]=runRule(modules,'stat',[c.stats[key]??0,gain,1],['points']).points;
+   }
+   profile.daysAtLevel=Math.min(1_000_000,profile.daysAtLevel+1);profile.daysSinceRaise=Math.min(1_000_000,profile.daysSinceRaise+1);profile.totalDays=Math.min(1_000_000,profile.totalDays+1);
+   c.reputation=Math.min(1_000_000,c.reputation+1);
+   if(next.weekDay===7){
+     if(job.roles[profile.level].manager){
+       if(next.managerApprovedForWeek!==next.weekNumber+1){
+         profile.managerPenalty=Math.min(45,(profile.managerPenalty??0)+15);
+         journal(c,'management','Missed the staff scheduling deadline. Performance penalty increased.',at);
+       }else profile.managerPenalty=Math.max(0,(profile.managerPenalty??0)-5);
+     }
+     next.weekDay=0;next.weekNumber++;next.hoursWorked=0;next.weeklyHours=weeklyHours(scorePerformance(job,profile,c.stats),job.basis);
+     next.schedule=makeSchedule(at,c.availability,next.weeklyHours);next.managerApprovedForWeek=null;
+   }
+   Object.assign(p,next);
+ }
+ return c;
+}
+export function nextAlarm(c,now=Date.now()){
+ const dates=[...(c.payroll?[c.payroll.lastAccruedAt+DAY]:[]),...c.pendingPayroll.map(p=>p.dueAt)];
+ if(!dates.length)return null;
+ const earliest=Math.min(...dates);
+ return earliest<=now?(c.payrollBlocked?now+DAY:now+1000):earliest;
+}
+function detachJob(c){
+ if(c.payroll&&c.payroll.net>c.payroll.advanced){
+   if(c.pendingPayroll.length>=30)return false;
+   c.pendingPayroll.push({net:c.payroll.net,advanced:c.payroll.advanced,dueAt:c.payroll.nextPayAt,method:{...c.payMethod}});
+ }
+ c.jobId=null;c.payroll=null;c.nextReviewAt=null;return true;
+}
+export function transition(modules,original,command,now=Date.now()){
+ const citizen=settleEmployment(modules,original,now),a=parseAction(command),{action,amount}=a;
+ let c=clone(citizen),text,rule;
+ const city=cityById(c.cityId);
+ if(!city)throw new Error('Unknown city');
+ const reject=status=>({status,citizen});
+ if(action==='work')return reject('daily pay');
+ if(['choose-job','resign','raise','promotion'].includes(action)&&c.payroll&&c.payroll.lastAccruedAt+DAY<=now)return reject('pending payroll');
+ if(action==='set-availability'){
+   c.availability=[...a.availability];text='Updated availability for the next workweek.';
+ }else if(action==='approve-schedule'){
+   const job=jobById(c.jobId),profile=job&&c.careerProfiles[job.id],p=c.payroll;
+   if(!job||!job.roles[profile.level].manager)return reject('not manager');
+   if(p.managerApprovedForWeek===p.weekNumber+1)return reject('already approved');
+   p.managerApprovedForWeek=p.weekNumber+1;text='Approved the generated staff schedule for next week.';
+ }else if(action==='open-account'){
+   if(Object.hasOwn(c.accounts,a.productId))return reject('account exists');
+   const product=bankProduct(a.productId);
+   rule=runRule(modules,'bank',[c.cash,0,product.minimum],['cash','bank']);if(rule.status!=='ok')return reject(rule.status);
+   c.cash=rule.cash;c.accounts[product.id]={id:product.id,name:product.name,bank:product.bank,type:product.type,payroll:product.payroll,balance:rule.bank};
+   text='Opened '+product.bank+' '+product.name+'.';
+ }else if(action==='deposit'||action==='withdraw'){
+   const account=c.accounts[a.accountId];
+   if(!account||!Object.hasOwn(c.accounts,a.accountId))return reject('no account');
+   rule=runRule(modules,'bank',[c.cash,account.balance,action==='deposit'?amount:-amount],['cash','bank']);if(rule.status!=='ok')return reject(rule.status);
+   c.cash=rule.cash;account.balance=rule.bank;text=(action==='deposit'?'Deposited ':'Withdrew ')+fmt(amount)+' · '+account.name+'.';
+ }else if(action==='cash-check'||action==='withdraw-card'){
+   const balance=action==='cash-check'?c.checks.balance:c.payCard,transfer=action==='cash-check'?balance:amount;
+   if(!transfer)return reject('no checks');
+   rule=runRule(modules,'bank',[c.cash,balance,-transfer],['cash','bank']);if(rule.status!=='ok')return reject(rule.status);
+   c.cash=rule.cash;if(action==='cash-check')c.checks={balance:rule.bank,count:0};else c.payCard=rule.bank;
+   text='Received '+fmt(transfer)+' as cash.';
+ }else if(action==='choose-job'){
+   if(c.jobId===a.jobId)return reject('already employed');
+   const job=jobById(a.jobId),method=validateMethod(c,a.payMethod);
+   if(!method)return reject('pay method');
+   if(job.degree&&!c.college[job.degree]?.graduatedAt)return reject('degree');
+   if(c.payrollBlocked||!detachJob(c))return reject('pending payroll');
+   const profile=c.careerProfiles[job.id]??initialCareer();assertProfile(profile,job);
+   c.careerProfiles[job.id]=profile;c.jobId=job.id;c.payMethod=method;c.payroll=newPayroll(job,profile,c.stats,c.availability,now);c.nextReviewAt=now+REVIEW_INTERVAL;
+   let bonus=0;
+   if(!profile.bonusClaimed){bonus=job.bonus;if(!credit(modules,c,method,bonus))return reject('limit');profile.bonusClaimed=true;}
+   text='Hired as '+job.roles[profile.level].title+'. '+(job.payDays===7?'Weekly':'Biweekly')+' pay.'+(bonus?' '+fmt(bonus)+' sign-on bonus.':'');
+ }else if(action==='resign'){
+   if(!c.jobId)return reject('unemployed');
+   if(c.payrollBlocked||!detachJob(c))return reject('pending payroll');
+   text='Resigned. Any earned wages still due will arrive on the former regular payday.';
+ }else if(action==='change-pay'){
+   if(!c.jobId)return reject('unemployed');
+   const method=validateMethod(c,a.payMethod);if(!method)return reject('pay method');
+   c.payMethod=method;text='Changed payroll destination to '+paymentLabel(c)+'.';
+ }else if(action==='advance-pay'){
+   if(!c.jobId)return reject('unemployed');
+   const p=c.payroll,available=Math.floor(p.net*40/100)-p.advanced;
+   if(amount>available)return reject('advance limit');
+   // An electronic advance needs a digital destination. Check recipients
+   // receive early access on their own payroll card, not as a paper check.
+   const method=c.payMethod.kind==='check'?{kind:'card'}:c.payMethod;
+   if(!credit(modules,c,method,amount))return reject('limit');
+   p.advanced+=amount;text='Advanced '+fmt(amount)+' from earned wages to '+paymentLabel(c,method)+'. Deducted from next paycheck.';
+ }else if(action==='college-enroll'){
+   const p=programById(a.programId);
+   if(c.college[p.id]?.graduatedAt)return reject('program complete');
+   c.college[p.id]??={credits:0,graduatedAt:null};c.collegeProgram=p.id;text='Enrolled in '+p.name+'.';
+ }else if(action==='college-study'){
+   const p=programById(c.collegeProgram);
+   if(!p)return reject('no program');
+   if(c.lastCollegeStudyAt!==null&&now-c.lastCollegeStudyAt<DAY)return reject('learning time');
+   const record=c.college[p.id];
+   if(record.graduatedAt)return reject('program complete');
+   rule=runRule(modules,'learning',[c.cash,c.energy,record.credits,p.tuition,20,p.sessions],['cash','energy','credits']);if(rule.status!=='ok')return reject(rule.status);
+   c.cash=rule.cash;c.energy=rule.energy;record.credits=rule.credits;c.lastCollegeStudyAt=now;
+   if(record.credits===p.sessions)record.graduatedAt=now;
+   text=record.graduatedAt?'Earned '+p.degree+'.':'Completed a college study day.';
+ }else if(action==='rest'){
+   rule=runRule(modules,'rest',[c.cash,c.energy,city.rest],['cash','energy']);if(rule.status!=='ok')return reject(rule.status);
+   c.cash=rule.cash;c.energy=rule.energy;text='Rested for '+fmt(city.rest)+'.';
+ }else{
+   const job=jobById(c.jobId);if(!job)return reject('unemployed');
+   const profile=c.careerProfiles[job.id],role=job.roles[profile.level],performance=scorePerformance(job,profile,c.stats);
+   assertProfile(profile,job);
+   if(action==='train'||action==='study'){
+     const training=action==='train',key=training?'training':'education',timeKey=training?'lastTrainingAt':'lastStudyAt';
+     if(profile[timeKey]!==null&&now-profile[timeKey]<DAY)return reject('learning time');
+     rule=runRule(modules,'learning',[c.cash,c.energy,profile[key],training?0:job.tuition,training?10:20,training?TRAINING_CAP:SCHOOL_SESSIONS],['cash','energy','credits']);if(rule.status!=='ok')return reject(rule.status);
+     c.cash=rule.cash;c.energy=rule.energy;profile[key]=rule.credits;profile[timeKey]=now;
+     text=training?'Completed on-the-job training (included in regular pay).':profile.education===SCHOOL_SESSIONS?'Earned '+job.credential+'.':'Completed a job qualification study session.';
+   }else{
+     if(now<c.nextReviewAt)return reject('review time');
+     if(action==='raise'){
+       rule=runRule(modules,'raise',[profile.raises,profile.daysSinceRaise,role.raiseDays,role.maxRaises,performance,role.raisePerformance],['raises']);if(rule.status!=='ok')return reject(rule.status);
+       profile.raises=rule.raises;profile.daysSinceRaise=0;text='Earned a raise as '+role.title+'.';
+     }else{
+       rule=runRule(modules,'promotion',[profile.level,job.roles.length-1,profile.daysAtLevel,role.promotionDays,profile.training,role.promotionTraining,profile.education,role.promotionEducation,performance,role.promotionPerformance],['level']);if(rule.status!=='ok')return reject(rule.status);
+       profile.level=rule.level;profile.raises=0;profile.daysAtLevel=0;profile.daysSinceRaise=0;profile.training=0;text='Promoted to '+job.roles[profile.level].title+'.';
+     }
+     c.nextReviewAt=now+REVIEW_INTERVAL;
+   }
+ }
+ return finish(c,action,text,now);
 }

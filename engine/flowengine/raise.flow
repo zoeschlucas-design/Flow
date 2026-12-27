@@ -3,11 +3,15 @@ Ask "" and save the answer as raises as whole number
 Ask "" and save the answer as shifts since raise as whole number
 Ask "" and save the answer as required shifts as whole number
 Ask "" and save the answer as max raises as whole number
+Ask "" and save the answer as performance as whole number
+Ask "" and save the answer as required performance as whole number
 Set status to "ok"
 If raises is at least max raises
     Set status to "raise limit"
 Otherwise if shifts since raise is below required shifts
     Set status to "experience"
+Otherwise if performance is below required performance
+    Set status to "performance"
 Otherwise
     Increase raises by 1
 End if

@@ -6,7 +6,7 @@ A persistent text-based life simulator in which choices, behavior, time, local l
 ## Working in preview
 - A fictional world geography of regions, a country, states and towns; configurable local wages, taxes, and living costs.
 - Persisted anonymous citizens, cash, savings, energy, reputation, work, rest, banking.
-- Nine configurable occupation tracks / 36 ranks. New occupations start at entry level. Job-specific wages and local wage indices, experience, raises, promotions, paid job training and school credentials. Prior career progress persists on switching.
+- Fourteen configurable occupation tracks / 56 ranks, five college programs, six bank products. New occupations start at entry level unless prior career progress exists; job-specific daily stats, performance, weekly schedules (up to 56 hours), 72-hour reviews, training, degree prerequisites, weekly or biweekly regular pay, earned-wage advances, one-time sign-on bonuses, direct deposit, paycards and paper checks. Managers approve simulated weekly rosters. Prior career progress and balances persist on switching.
 - FlowEngine WebAssembly modules validate and perform core transitions. The game host uses an atomic SQLite-backed Durable Object transaction for each citizen.
 - **Not** a shared multiplayer economy yet. Money and all credentials are fictional; simplified, accelerated game rules.
 
@@ -31,6 +31,8 @@ A persistent text-based life simulator in which choices, behavior, time, local l
 - Separate sandbox/sample rule presets from authoritative world configuration; all changes undergo rule and regression tests.
 - Shared world scheduling should process bounded batches and backpressure. Avoid one global lock or a single unbounded database write queue.
 - No real-money payments, legal advice, accredited qualifications or real-world government functions are implied by the simulation.
+
+See the [engine design and detailed subsystem backlog](README.md) for additional employment, payroll, banking and life-system requirements.
 
 ## Next milestone
 Build durable identities, persistent organizations and a shared transaction/event ledger with employer-funded pay and a town treasury. Then introduce jobs as actual postings, education as course records and government as rule-driven institutions. Expand systems incrementally under the same contract.

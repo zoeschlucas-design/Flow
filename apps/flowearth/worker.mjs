@@ -5,10 +5,12 @@ import bank from './build/bank.wasm';
 import raise from './build/raise.wasm';
 import promotion from './build/promotion.wasm';
 import learning from './build/learning.wasm';
-import { CITIES, JOBS, createCitizen, publicCitizen, parseAction, transition, ERRORS } from './game.mjs';
+import pay from './build/pay.wasm';
+import stat from './build/stat.wasm';
+import { CITIES, JOBS, COLLEGE, STAT_NAMES, BANK_PRODUCTS, createCitizen, publicCitizen, parseAction, settleEmployment, nextAlarm, transition, ERRORS } from './game.mjs';
 import { renderPage } from './ui.mjs';
 
-const modules = { work, rest, bank, raise, promotion, learning };
+const modules = { work, rest, bank, raise, promotion, learning, pay, stat };
 const cookieName = '__Host-flowearth';
 const headers = { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer' };
 const json = (data, status=200) => Response.json(data,{status,headers});
@@ -38,30 +40,62 @@ async function body(request) {
 }
 
 export class Citizen extends DurableObject {
+  // Storage transaction commits the payroll cursor, money, stats, and the
+  // next scheduling decision together. Alarms can retry without double pay.
+  async commit(tx, before, after, now, forceAlarm=false){
+    if(after!==before)await tx.put('citizen',after);
+    const alarm=nextAlarm(after,now);
+    const current=await tx.getAlarm();
+    if(alarm!==null&&(forceAlarm||current!==alarm))await tx.setAlarm(alarm);
+    if(alarm===null&&current!==null)await tx.deleteAlarm();
+  }
+  async alarm(){
+    await this.ctx.storage.transaction(async tx=>{
+      const current=await tx.get('citizen');
+      if(!current)return;
+      const now=Date.now(),next=settleEmployment(modules,current,now);
+      await this.commit(tx,current,next,now,true);
+    });
+  }
   async fetch(request) {
     const path = new URL(request.url).pathname;
-    if (path==='/state' && request.method==='GET') return json({ citizen:publicCitizen(await this.ctx.storage.get('citizen')) });
+    if (path==='/state' && request.method==='GET') return this.ctx.storage.transaction(async tx=>{
+      const current=await tx.get('citizen');
+      if(!current)return json({citizen:null});
+      const now=Date.now(),next=settleEmployment(modules,current,now);
+      await this.commit(tx,current,next,now);
+      return json({citizen:publicCitizen(next,now)});
+    });
     if (path==='/create' && request.method==='POST') {
       const input=await request.json();
       return this.ctx.storage.transaction(async tx => {
-        const existing=await tx.get('citizen');
-        if (existing) return json({citizen:publicCitizen(existing)});
-        const citizen=createCitizen(input.name,input.cityId);
-        await tx.put('citizen',citizen);
-        return json({citizen:publicCitizen(citizen)},201);
+        const existing=await tx.get('citizen'),now=Date.now();
+        if(existing){
+          const next=settleEmployment(modules,existing,now);await this.commit(tx,existing,next,now);
+          return json({citizen:publicCitizen(next,now)});
+        }
+        const citizen=createCitizen(input.name,input.cityId,now);
+        await this.commit(tx,null,citizen,now);
+        return json({citizen:publicCitizen(citizen,now)},201);
       });
     }
     if (path==='/action' && request.method==='POST') {
       const action = parseAction(await request.json());
       return this.ctx.storage.transaction(async tx => {
-        const citizen=await tx.get('citizen');
-        if (!citizen) return json({error:'Create a citizen first.'},404);
-        const now=Date.now();
-        if (now-citizen.lastActionAt < 1000) return json({error:'Wait a moment before your next action.',citizen:publicCitizen(citizen)},429);
+        const current=await tx.get('citizen');
+        if (!current) return json({error:'Create a citizen first.'},404);
+        const now=Date.now(),citizen=settleEmployment(modules,current,now);
+        if (now-citizen.lastActionAt < 1000){
+          await this.commit(tx,current,citizen,now);
+          return json({error:'Wait a moment before your next action.',citizen:publicCitizen(citizen,now)},429);
+        }
         const result=transition(modules,citizen,action,now);
-        if (result.status!=='ok') return json({error:ERRORS[result.status],citizen:publicCitizen(citizen)},409);
-        await tx.put('citizen',result.citizen);
-        return json({citizen:publicCitizen(result.citizen)});
+        if (result.status!=='ok') {
+          await this.commit(tx,current,citizen,now);
+          return json({error:ERRORS[result.status],citizen:publicCitizen(citizen,now)},409);
+        }
+        await this.commit(tx,current,result.citizen,now);
+        return json({citizen:publicCitizen(result.citizen,now)});
       });
     }
     return json({error:'Not found.'},404);
@@ -83,9 +117,9 @@ export default {
         return new Response(renderPage(nonce),{ headers:{...headers,'Content-Type':'text/html; charset=utf-8',
           'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` } });
       }
-      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.2.0'});
+      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.3.0'});
       let session=readSession(request);
-      if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS});
+      if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS,college:COLLEGE,stats:STAT_NAMES,bankProducts:BANK_PRODUCTS});
       if (pathname==='/api/citizen' && request.method==='GET') {
         if (!session) return json({citizen:null});
         return env.CITIZENS.get(env.CITIZENS.idFromName(session)).fetch('https://citizen.internal/state');

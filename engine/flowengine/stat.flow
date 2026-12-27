@@ -1,0 +1,10 @@
+# Bounded, configurable stat gain for elapsed employment days.
+Ask "" and save the answer as points as whole number
+Ask "" and save the answer as daily gain as whole number
+Ask "" and save the answer as days as whole number
+Increase points by daily gain multiplied by days
+If points is greater than 1000000
+    Set points to 1000000
+End if
+Say "ok"
+Say points
