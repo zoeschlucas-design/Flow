@@ -1,0 +1,12 @@
+# Test multiple typed fields, nested function reads, UTF-8 and exact signed i64.
+Define read label returning text
+    Ask "" and save the answer as label as text
+    Return label
+End definition
+Set message to result of read label
+Ask "" and save the answer as count as whole number
+Ask "" and save the answer as enabled as boolean
+Ask "" and save the answer as other as text
+Say message followed by other
+Say count
+Say enabled

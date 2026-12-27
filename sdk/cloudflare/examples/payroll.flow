@@ -1,0 +1,33 @@
+# FlowEarth-style payroll calculation; inputs use the typed host ABI.
+# Currency is represented as integer cents, never floating point.
+Ask "" and save the answer as hourly cents as whole number
+Ask "" and save the answer as hours worked as whole number
+Ask "" and save the answer as tax percent as whole number
+Ask "" and save the answer as employed as boolean
+If not employed or hourly cents is below 0 or hours worked is below 0 or hourly cents is greater than 100000 or hours worked is greater than 168 or tax percent is below 0 or tax percent is greater than 100
+    Say "{\"error\":\"invalid payroll input\"}"
+    Halt
+End if
+Set gross to hourly cents multiplied by hours worked
+# Floor the simulated tax by counting blocks of 100 rather than using decimal arithmetic.
+# This deliberately bounded demo uses whole-hour, whole-percent inputs.
+Set base cents to 0
+Set remaining to gross
+While remaining is at least 100
+    Set chunk to 100
+    Set units to 1
+    While chunk multiplied by 2 is at most remaining
+        Set chunk to chunk multiplied by 2
+        Set units to units multiplied by 2
+    End while
+    Decrease remaining by chunk
+    Increase base cents by units
+End while
+Set tax cents to base cents multiplied by tax percent
+Set remainder tax to remaining multiplied by tax percent
+While remainder tax is at least 100
+    Increase tax cents by 1
+    Decrease remainder tax by 100
+End while
+Set net cents to gross minus tax cents
+Say "{\"grossCents\":\"" followed by gross followed by "\",\"taxCents\":\"" followed by tax cents followed by "\",\"netCents\":\"" followed by net cents followed by "\"}"

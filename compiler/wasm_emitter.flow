@@ -1,7 +1,9 @@
 # Flow Pure-Flow WebAssembly Binary Emitter written in Flow
 # Lowers a checked canonical preorder IR stream directly into a standalone
 # WebAssembly 1.0 (.wasm) binary module matching web/flow-web-runtime.js
-# (exports: run () -> i32, memory, length global i32; zero imports).
+# (exports: run () -> i32, memory, length, and versioned input globals; zero imports).
+# Host ABI v1: append type-tagged input records to a 64 KiB buffer before run().
+# Ask with an empty prompt reads the next typed record (whole number, text, boolean).
 # Supports whole number, boolean, text, lists (whole/boolean/text),
 # Append, For each, string concatenation & equality, and user-defined
 # functions & procedures (with parameters, return values, and recursion).
@@ -852,6 +854,44 @@ Define wm emit block with ir as list of text and st as list of text and ldepth a
                 Set st to result of wm push var with (st, nm, lidx, vty)
             End if
             Set st to result of wm push code with (st, result of wm local op with (33, lidx))
+        Otherwise if tag is "S_ASK"
+            # Host ABI input buffer: u32 type, u32 byte length, payload.
+            # Globals 4/5/6 are input base, length, cursor. All bounds are checked
+            # before any load, and numeric records are exactly eight bytes.
+            Set nm to item (cur plus 5) of ir
+            Set vty to result of wm parse int with (item (cur plus 6) of ir)
+            If item (cur plus 3) of ir is not "0" or (vty is not 1 and vty is not 3 and vty is not 4)
+                Return result of wm err with ("5002", ln, cl, "WebAssembly host input requires an empty prompt and whole number, text or boolean type.")
+            End if
+            Set st to result of wm put cur with (st, cur plus 7)
+            Set lidx to result of wm find var idx with (st, nm)
+            If lidx is below 0
+                Set st to result of wm alloc local with (st)
+                Set lidx to pbase plus 6 plus result of wm parse int with (item 6 of st)
+                Set st to result of wm push var with (st, nm, lidx, vty)
+            End if
+            # Validate input length <= 65536 and cursor <= input length.
+            Set ic to "2305" followed by result of wm i32 const with (65536) followed by "4b" followed by result of wm fail cond with (3010, rmode)
+            Set ic to ic followed by "230623054b" followed by result of wm fail cond with (3010, rmode)
+            # Require at least eight header bytes; verify record type.
+            Set ic to ic followed by "230523066b410849" followed by result of wm fail cond with (3010, rmode)
+            Set ic to ic followed by "230423066a280200" followed by result of wm i32 const with (vty) followed by "47" followed by result of wm fail cond with (3010, rmode)
+            # Read unsigned payload length, move cursor beyond header and check remaining.
+            Set ic to ic followed by "230423066a280204ad" followed by result of wm local op with (33, t1)
+            Set ic to ic followed by "230641086a2406" followed by result of wm local op with (32, t1) followed by "a7230523066b4b" followed by result of wm fail cond with (3010, rmode)
+            If vty is 3
+                # Text is an immutable packed (pointer << 32) | length.
+                Set ic to ic followed by "230423066aad422086" followed by result of wm local op with (32, t1) followed by "84" followed by result of wm local op with (33, lidx)
+            Otherwise
+                # Signed i64 or boolean; length must equal eight.
+                Set ic to ic followed by result of wm local op with (32, t1) followed by "420852" followed by result of wm fail cond with (3010, rmode)
+                Set ic to ic followed by "230423066a290300" followed by result of wm local op with (33, lidx)
+                If vty is 4
+                    Set ic to ic followed by result of wm local op with (32, lidx) followed by "420156" followed by result of wm fail cond with (3010, rmode)
+                End if
+            End if
+            Set ic to ic followed by "2306" followed by result of wm local op with (32, t1) followed by "a76a2406"
+            Set st to result of wm push code with (st, ic)
         Otherwise if tag is "S_SAY"
             Set st to result of wm put cur with (st, cur plus 3)
             Set st to result of wm emit out part with (ir, st, pbase, rmode, fn names, fn rtys)
@@ -1090,7 +1130,7 @@ Define emit wasm with ir as list of text and budget as whole number
     Set main pos to cur
 
     # Pass 2: emit main run() function, carrying static data segment across all functions
-    Set init code to result of wm i64 const with (budget) followed by "24024100240041002403"
+    Set init code to result of wm i64 const with (budget) followed by "2402410024004100240341002406"
     Set st to list of text ("OK", "" followed by main pos, init code, "", "0", "0", "0")
     Set st to result of wm emit block with (ir, st, 0, 0, 0, fn names, fn rtys)
     If item 1 of st is "ERR"
@@ -1178,7 +1218,8 @@ Define emit wasm with ir as list of text and budget as whole number
     Set out to out followed by result of wm section with (3, func body)
 
     # Section 5: Memory [min=pages, max=pages] (+2 MiB heap for lists and dynamic text)
-    Set heap base to 4194336 plus data len plus 8
+    Set input base to 4194336 plus data len plus 8
+    Set heap base to input base plus 65536
     Set pages to result of wm ceil pages with (heap base plus 2097152)
     Set mem body to "0101" followed by result of wm uleb with (pages) followed by result of wm uleb with (pages)
     Set out to out followed by result of wm section with (5, mem body)
@@ -1188,11 +1229,21 @@ Define emit wasm with ir as list of text and budget as whole number
     #   global 1: heap ptr (mut i32 = heap_base)
     #   global 2: step budget (mut i64 = 0)
     #   global 3: error/halt code (mut i32 = 0)
-    Set glob body to "047f0141000b7f0141" followed by result of wm sleb with (heap base) followed by "0b7e0142000b7f0141000b"
+    #   global 4: input_ptr (immutable i32, before dynamic heap)
+    #   global 5: input_length (mutable i32), global 6: input_cursor (internal)
+    #   global 7: input_capacity (immutable i32), global 8: flow_abi_version
+    Set glob body to "097f0141000b7f0141" followed by result of wm sleb with (heap base) followed by "0b7e0142000b7f0141000b"
+    Set glob body to glob body followed by "7f0041" followed by result of wm sleb with (input base) followed by "0b7f0141000b7f0141000b"
+    Set glob body to glob body followed by "7f0041" followed by result of wm sleb with (65536) followed by "0b7f0041010b"
     Set out to out followed by result of wm section with (6, glob body)
 
-    # Section 7: Export ["run"=func 0, "memory"=mem 0, "length"=global 0]
-    Set out to out followed by result of wm section with (7, "030372756e0000066d656d6f72790200066c656e6774680300")
+    # Section 7: Export the existing browser ABI and host input globals.
+    Set ex to "070372756e0000066d656d6f72790200066c656e6774680300"
+    Set ex to ex followed by "09696e7075745f7074720304"
+    Set ex to ex followed by "0c696e7075745f6c656e6774680305"
+    Set ex to ex followed by "0e696e7075745f63617061636974790307"
+    Set ex to ex followed by "10666c6f775f6162695f76657273696f6e0308"
+    Set out to out followed by result of wm section with (7, ex)
 
     # Section 10: Code
     Set code sec to result of wm uleb with (4 plus def count)

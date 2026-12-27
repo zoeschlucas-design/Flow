@@ -1,0 +1,79 @@
+name: Flow Cloudflare SDK
+on:
+  push:
+    branches: [feat/cloudflare-sdk]
+    paths: ['compiler/**', 'runtime/**', 'bootstrap/**', 'sdk/cloudflare/**', '.github/workflows/cloudflare-sdk.yml']
+  pull_request:
+    paths: ['compiler/**', 'runtime/**', 'bootstrap/**', 'sdk/cloudflare/**', '.github/workflows/cloudflare-sdk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build examples with the native Flow compiler
+        run: node sdk/cloudflare/build.mjs
+      - name: Test host ABI and Worker handler
+        run: node --test sdk/cloudflare/test.mjs
+  cloudflare-access:
+    # Never give a pull request or arbitrary branch access to deployment secrets.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/cloudflare-sdk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check existing authorization (read-only)
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+
+          token = os.environ.get("CF_TOKEN", "")
+          account = os.environ.get("CF_ACCOUNT", "")
+          def report(message):
+              print(message)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+                  f.write(message + "\n\n")
+
+          report("Cloudflare API token: " + ("configured" if token else "missing"))
+          report("Cloudflare account ID: " + ("configured" if account else "missing"))
+          if not token or not account:
+              report("Cloudflare access: not verified (missing configuration)")
+              raise SystemExit(0)
+          if not re.fullmatch(r"[0-9a-fA-F]{32}", account):
+              report("Cloudflare access: not verified (invalid account ID format)")
+              raise SystemExit(1)
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect)
+          request = urllib.request.Request(
+              "https://api.cloudflare.com/client/v4/accounts/" + account + "/workers/scripts",
+              headers={"Authorization": "Bearer " + token},
+              method="GET",
+          )
+          try:
+              with opener.open(request, timeout=20) as response:
+                  result = json.load(response)
+              if result.get("success") is True:
+                  report("Cloudflare Workers read access: VERIFIED")
+              else:
+                  report("Cloudflare Workers read access: API rejected request")
+                  raise SystemExit(1)
+          except urllib.error.HTTPError as error:
+              report("Cloudflare Workers read access: HTTP " + str(error.code))
+              raise SystemExit(1)
+          except Exception:
+              report("Cloudflare Workers read access: verification failed")
+              raise SystemExit(1)
+          PY
