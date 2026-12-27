@@ -142,7 +142,7 @@ export function settleEmployment(modules,original,now=Date.now(),accounting=null
  assertProfile(profile,job);
  // Bound catch-up per invocation; an overdue cursor schedules another alarm.
  for(let n=0;n<28 && p.lastAccruedAt+DAY<=now;n++){
-   const at=p.lastAccruedAt+DAY,attendance=resolveAttendance(p,profile),earned=dayEarnings(job,profile,city,p,attendance);
+   const at=p.lastAccruedAt+DAY,attendance=resolveAttendance(p,profile),earned=dayEarnings(job,profile,{...city,taxPercent:accounting?.taxPercent?.(at)??city.taxPercent},p,attendance);
    const next={...p,gross:p.gross+earned.gross,tax:p.tax+earned.tax,net:p.net+earned.net,hoursWorked:p.hoursWorked+earned.hours,lastAccruedAt:at,weekDay:p.weekDay+1};
    if(next.net>MAX_BALANCE||accounting&&!accounting.canAccrue(job.id,earned)){c.payrollBlocked=true;break;}
    let payment=0;

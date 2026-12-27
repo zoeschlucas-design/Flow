@@ -214,3 +214,71 @@ test('paid leave requires accrued leave; hourly PTO is paid and does not count a
  c=act(c,'call-out',{},1).citizen;c=settle(c,2);assert.equal(c.payroll.net,9720);
  assert.equal(c.careerProfiles.retail.attendance.callouts,1);
 });
+
+import {parseLifeAction,taxAt} from './life.mjs';
+test('wholesale goods and real player shop purchases conserve funds and update inventory',()=>{
+ const {economy:e,txn}=cityStore();txn(()=>e.import(alice,citizen(),start));txn(()=>e.import(bob,citizen(),start));
+ const a=(id,command,t=1)=>txn(()=>e.action(id,e.load(id),parseLifeAction(command)??command,start+t*1000,crypto.randomUUID()));
+ const founded=txn(()=>e.action(alice,e.load(alice),{action:'found-business',name:'Cafe Maple',industry:'hospitality',amount:10000},start+1000,businessId));assert.equal(founded.status,200);
+ assert.equal(a(alice,{action:'stock-business',businessId,quantity:10},2).status,200);
+ assert.equal(a(alice,{action:'price-business',businessId,price:800},3).status,200);
+ assert.equal(a(bob,{action:'buy-goods',businessId,quantity:2,price:799},4).status,409);
+ const sale=a(bob,{action:'buy-goods',businessId,quantity:2,price:800},5);
+ assert.equal(sale.status,200);assert.equal(sale.citizen.cash,23400);assert.equal(sale.citizen.life.inventory.hospitality,2);assert.equal(e.balance('business:'+businessId),8100);assert.equal(e.balance('wholesale-provider'),3500);
+ const used=a(bob,{action:'consume-goods',industry:'hospitality'},6);assert.equal(used.citizen.life.inventory.hospitality,1);
+ assert.equal(totalInCity(e),100000000000);
+});
+test('monthly leases reserve deposits, accrue unpaid rent, and return deposits less arrears',()=>{
+ const {economy:e,txn}=cityStore();txn(()=>e.import(alice,citizen(),start));
+ const action=(command,now)=>txn(()=>e.action(alice,e.load(alice),parseLifeAction(command),now,crypto.randomUUID()));
+ let result=action({action:'rent-home',home:'room'},start+1000);assert.equal(result.status,200);assert.equal(result.citizen.cash,3000);
+ assert.equal(e.balance('housing-deposit:'+alice),10000);assert.equal(e.market().rentals[0].available,499);
+ const at=start+30*DAY+1000;txn(()=>e.settle(alice,e.load(alice),at));assert.equal(e.load(alice).life.arrears,12000);
+ result=action({action:'leave-home'},at+1000);assert.equal(result.citizen.life.arrears,2000);assert.equal(result.citizen.life.home,null);assert.equal(e.market().rentals[0].available,500);
+ assert.equal(totalInCity(e),100000000000);
+});
+test('municipal bonds mature after thirty days and redeem from actual treasury funds',()=>{
+ const {economy:e,txn}=cityStore();txn(()=>e.import(alice,citizen(),start));
+ txn(()=>e.transfer('opening-reserve','treasury',10000,start,'test treasury funding'));
+ const order=txn(()=>e.action(alice,e.load(alice),parseLifeAction({action:'buy-bond',amount:10000}),start+1000,businessId));
+ assert.equal(order.status,200);assert.equal(order.citizen.cash,15000);
+ const redeem=parseLifeAction({action:'redeem-bond',bondId:businessId});
+ assert.equal(txn(()=>e.action(alice,e.load(alice),redeem,start+DAY,crypto.randomUUID())).status,409);
+ const paid=txn(()=>e.action(alice,e.load(alice),redeem,start+30*DAY+1000,crypto.randomUUID()));
+ assert.equal(paid.citizen.cash,25300);assert.equal(e.balance('treasury'),9700);assert.equal(totalInCity(e),100000000000);
+});
+test('binding city tax referendum requires two votes and applies only from finalization',()=>{
+ const {economy:e,txn}=cityStore();txn(()=>e.import(alice,citizen(),start));txn(()=>e.import(bob,citizen(),start));
+ const action=(id,command,at,uuid=crypto.randomUUID())=>txn(()=>e.action(id,e.load(id),parseLifeAction(command),at,uuid));
+ assert.equal(action(alice,{action:'propose-tax',percent:12},start+1000,businessId).status,200);
+ assert.equal(action(alice,{action:'vote-tax',ballotId:businessId,choice:'yes'},start+2000).status,200);
+ assert.equal(action(bob,{action:'vote-tax',ballotId:businessId,choice:'yes'},start+2000).status,200);
+ assert.equal(action(alice,{action:'finalize-ballot',ballotId:businessId},start+DAY).status,409);
+ const at=start+3*DAY+1000;assert.equal(action(alice,{action:'finalize-ballot',ballotId:businessId},at).status,200);
+ assert.equal(taxAt(e,10,at-1),10);assert.equal(taxAt(e,10,at),12);
+});
+test('local elections establish a mayoral term; only candidates can receive votes',()=>{
+ const {economy:e,txn}=cityStore();txn(()=>e.import(alice,citizen(),start));txn(()=>e.import(bob,citizen(),start));
+ const action=(id,command,at,uuid=crypto.randomUUID())=>txn(()=>e.action(id,e.load(id),parseLifeAction(command),at,uuid));
+ const handle=e.public(e.load(alice),alice,start).life.person.handle;
+ assert.equal(action(alice,{action:'start-election'},start+1000,businessId).status,200);
+ for(const id of [alice,bob])assert.equal(action(id,{action:'vote-election',ballotId:businessId,candidate:handle},start+2000).status,200);
+ const at=start+3*DAY+1000;assert.equal(action(bob,{action:'finalize-ballot',ballotId:businessId},at).status,200);
+ assert.equal(e.market(null,at).mayor.handle,handle);
+});
+test('marriage requires mutual consent, will registers a beneficiary, civil settlement transfers actual money',()=>{
+ const {economy:e,txn}=cityStore();txn(()=>e.import(alice,citizen(),start));txn(()=>e.import(bob,citizen(),start));
+ const action=(id,command,at,uuid=crypto.randomUUID())=>txn(()=>e.action(id,e.load(id),parseLifeAction(command),at,uuid));
+ const aliceHandle=e.public(e.load(alice),alice,start).life.person.handle,bobHandle=e.public(e.load(bob),bob,start).life.person.handle;
+ assert.equal(action(alice,{action:'propose-marriage',person:bobHandle},start+1000,businessId).status,200);
+ assert.equal(action(alice,{action:'answer-marriage',requestId:businessId,accept:true},start+2000).status,409);
+ assert.equal(action(bob,{action:'answer-marriage',requestId:businessId,accept:true},start+2000).status,200);
+ assert.equal(e.public(e.load(alice),alice,start).life.spouse.handle,bobHandle);
+ assert.equal(action(alice,{action:'set-will',person:bobHandle,percent:75},start+3000).citizen.life.will.percent,75);
+ assert.equal(action(alice,{action:'divorce'},start+4000).citizen.life.spouse,null);
+ const claim=crypto.randomUUID();assert.equal(action(alice,{action:'file-claim',person:bobHandle,amount:2000,claimType:'debt'},start+5000,claim).status,200);
+ assert.equal(action(bob,{action:'answer-claim',claimId:claim,choice:'contest'},start+6000).status,200);
+ const paid=action(bob,{action:'answer-claim',claimId:claim,choice:'settle'},start+7000);
+ assert.equal(paid.status,200);assert.equal(paid.citizen.cash,23000);assert.equal(e.load(alice).cash,26500);assert.equal(e.balance('treasury'),500);
+ assert.equal(totalInCity(e),100000000000);
+});

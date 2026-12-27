@@ -9,6 +9,7 @@ import pay from './build/pay.wasm';
 import stat from './build/stat.wasm';
 import { CITIES, JOBS, COLLEGE, STAT_NAMES, BANK_PRODUCTS, createCitizen, publicCitizen, parseAction, settleEmployment, nextAlarm, transition, ERRORS } from './game.mjs';
 import { renderPage } from './ui.mjs';
+import { parseLifeAction, RENTALS } from './life.mjs';
 import { CityEconomy, parseBusinessAction, MIN_STARTUP } from './economy.mjs';
 
 const modules = { work, rest, bank, raise, promotion, learning, pay, stat };
@@ -40,7 +41,7 @@ async function body(request) {
   } finally { reader.releaseLock(); }
 }
 
-const parseCommand=input=>parseBusinessAction(input)??parseAction(input);
+const parseCommand=input=>parseBusinessAction(input)??parseLifeAction(input)??parseAction(input);
 const validCity=id=>CITIES.some(c=>c.id===id);
 
 // The original citizen DO remains the stable identity/session router. Its old
@@ -112,7 +113,7 @@ export class City extends DurableObject {
   }
   async fetch(request){
     const path=new URL(request.url).pathname;
-    if(path==='/market'&&request.method==='GET')return json(this.economy.market());
+    if(path==='/market'&&request.method==='GET')return json(this.economy.market(new URL(request.url).searchParams.get('city')));
     if(!['/create','/state','/action'].includes(path)||request.method!=='POST')return json({error:'Not found.'},404);
     const input=await request.json();
     if(typeof input.id!=='string'||!/^[a-f0-9]{64}$/.test(input.id))return json({error:'Invalid citizen identity.'},400);
@@ -146,13 +147,13 @@ export default {
         return new Response(renderPage(nonce),{ headers:{...headers,'Content-Type':'text/html; charset=utf-8',
           'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` } });
       }
-      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.4.0'});
+      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.5.0'});
       let session=readSession(request);
-      if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS,college:COLLEGE,stats:STAT_NAMES,bankProducts:BANK_PRODUCTS,minStartup:MIN_STARTUP});
+      if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS,college:COLLEGE,stats:STAT_NAMES,bankProducts:BANK_PRODUCTS,minStartup:MIN_STARTUP,rentals:RENTALS});
       if (pathname==='/api/market' && request.method==='GET') {
         const city=new URL(request.url).searchParams.get('city');
         if(!validCity(city))return json({error:'Choose a city.'},400);
-        return env.CITY_ECONOMIES.get(env.CITY_ECONOMIES.idFromName(city)).fetch('https://economy.internal/market');
+        return env.CITY_ECONOMIES.get(env.CITY_ECONOMIES.idFromName(city)).fetch('https://economy.internal/market?city='+encodeURIComponent(city));
       }
       if (pathname==='/api/citizen' && request.method==='GET') {
         if (!session) return json({citizen:null});

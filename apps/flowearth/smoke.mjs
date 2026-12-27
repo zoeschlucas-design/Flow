@@ -12,12 +12,12 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.4.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.5.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
   const response=await req('/health');
-  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000){health=payload;break;}}}
+  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4){health=payload;break;}}}
  }catch{}
  await sleep(2000);
 }
@@ -85,16 +85,32 @@ const beforeCash=state.cash,companyName='Preview Test '+crypto.randomUUID().slic
 state=await action('found-business',{name:companyName,industry:'retail',amount:10000});
 const b=state.businesses[0];assert.equal(b.balance,10000);assert.equal(state.cash,beforeCash-10000);
 state=await action('business-hiring',{businessId:b.id,positions:2});assert.equal(state.businesses[0].positions,2);
+state=await action('stock-business',{businessId:b.id,quantity:1});state=await action('price-business',{businessId:b.id,price:900});assert.equal(state.businesses[0].stock,1);
 const market=await (await req('/api/market?city=brookfield')).json();assert.ok(market.businesses.some(x=>x.id===b.id&&x.positions===2));assert.ok(market.employers.some(x=>x.industry==='retail'));
 console.log('PASS founder-funded company and shared public job positions');
-const firstCookie=cookie;
+const firstCookie=cookie,firstHandle=state.life.person.handle;
 const second=await req('/api/citizen','POST',{name:'Second Preview Tester',cityId:'brookfield'},false);
 assert.equal(second.status,201);cookie=second.headers.get('set-cookie').split(';')[0];
-assert.equal((await second.json()).citizen.businesses.length,0);
+const other=(await second.json()).citizen;assert.equal(other.businesses.length,0);const secondHandle=other.life.person.handle;
 await reject('business-draw',{businessId:b.id,amount:1});
 await reject('choose-job',{jobId:'retail',employerId:b.id,payMethod:'card'});
 console.log('PASS business ownership authorization and payroll funding requirement');
+let buyer=await action('buy-goods',{businessId:b.id,quantity:1,price:900});assert.equal(buyer.life.inventory.retail,1);assert.equal(buyer.cash,24100);
+buyer=await action('consume-goods',{industry:'retail'});assert.equal(buyer.life.inventory.retail,0);
+console.log('PASS stock order, pricing, real customer purchase and inventory consumption');
+buyer=await action('propose-marriage',{person:firstHandle});
+const request=buyer.life.marriageRequests[0];
 cookie=firstCookie;
-state=await action('business-close',{businessId:b.id});assert.equal(state.businesses.length,0);assert.equal(state.cash,beforeCash);
-console.log('PASS company dissolution returns available owner capital');
+state=await action('answer-marriage',{requestId:request.id,accept:true});assert.equal(state.life.spouse.handle,secondHandle);
+state=await action('set-will',{person:secondHandle,percent:50});assert.equal(state.life.will.percent,50);
+state=await action('revoke-will');state=await action('divorce');assert.equal(state.life.spouse,null);
+console.log('PASS mutual marriage consent, will registration and divorce');
+cookie=firstCookie;
+state=await action('business-close',{businessId:b.id});assert.equal(state.businesses.length,0);assert.equal(state.cash,beforeCash+400);
+console.log('PASS company dissolution returns available owner capital and trading profit');
+cookie=second.headers.get('set-cookie').split(';')[0];
+buyer=await action('rent-home',{home:'room'});assert.equal(buyer.life.home.id,'room');
+buyer=await action('leave-home');assert.equal(buyer.life.home,null);assert.equal(buyer.cash,12100);
+console.log('PASS rental deposit escrow and refund');
+
 
