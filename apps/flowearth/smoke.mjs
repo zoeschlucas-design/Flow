@@ -17,7 +17,7 @@ let health;
 for(let i=0;i<30;i++){
  try{
   const response=await req('/health');
-  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){health=payload;break;}}
+  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5){health=payload;break;}}}
  }catch{}
  await sleep(2000);
 }

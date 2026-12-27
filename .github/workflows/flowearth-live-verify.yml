@@ -14,6 +14,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify public 0.2.0 game without credentials or redeploy
+      - name: Verify public 0.3.0 game after deployment propagation, without credentials or redeploy
         working-directory: apps/flowearth
         run: node smoke.mjs https://flowearth-preview.zoeschlucas.workers.dev
