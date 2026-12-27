@@ -1,6 +1,6 @@
-# FlowEarth early access — v0.3
+# FlowEarth early access — v0.4
 
-FlowEarth is the first app powered by FlowEngine. Eight independently compiled Flow rules execute as WebAssembly through the Cloudflare SDK; the application host controls the clock, storage, job and bank catalogs, schedules, identity and user interface. SQLite-backed Durable Objects persist citizen state and commit state changes and scheduling decisions atomically.
+FlowEarth is the first app powered by FlowEngine. Eight independently compiled Flow rules execute as WebAssembly through the Cloudflare SDK; the application host controls the clock, storage, job and bank catalogs, schedules, identity and user interface. SQLite-backed city Durable Objects now own canonical citizen state, company accounts, employer budgets, and a double-entry journal. The original citizen DO acts as a session router; immutable prior snapshots are idempotently imported with balances and unpaid wages intact. Each city is an independent shard.
 
 ## Run
 
@@ -20,8 +20,15 @@ Reference calibration: [BLS pay periods by industry](https://www.bls.gov/opub/bt
 
 The Secure HttpOnly guest cookie lasts 30 days. Progress is server-side. Losing the cookie loses guest access; authenticated accounts and recovery are not implemented. All money is simulated; no real personal information or financial transactions are needed.
 
+## Shared city economy, businesses, and attendance
+
+- City reserve issuance and finite seeded employer budgets are explicit journal entries. Hiring bonuses, daily wages, tax withholding, wage advances and regular paychecks move between employer, treasury, escrow and citizen accounts using the compiled Flow banking rule. No money is minted per paycheck. Existing wages are protected in escrow at import. All personal payment instruments reconcile to a canonical wallet and pending wages to escrow. An underfunded employer cannot reserve new wages; accrual remains outstanding and retries.
+- Every city has an employer directory and shared hiring limits (500 positions per industry employer). A player can register up to five companies locally, providing at least $100 from cash. Company capital is independent; contributions, owner draws and dissolution are journaled. Owners can set up to 20 total employee positions; other local citizens apply via the employer selector. Hiring requires a week of estimated payroll plus the sign-on bonus in working capital; draws must preserve a one-week scheduled payroll buffer. Company wages and bonuses are paid from company funds; no fabricated revenue, real-world business entity or banking is implied. Owner can't hire themselves. Company closure requires no employees.
+- Attendance defaults to automatic, with an optional manual timecard mode effective the next employment day. Hourly wages reflect actual worked minutes; hourly PTO and sick leave pay regular rates and do not count as overtime. Leave accrues per worked minute (4% PTO, 2% sick time, capped at 80 hours each), resets at new employment, and can be used on the current scheduled shift. Salary remains fixed; missed shifts and incomplete timecards affect performance/discipline. Unpaid callouts, missed shifts and attendance warnings are stored. Current shift times are anchored to employment-day start, not a real-world business operating calendar.
+- Local city transactions use SQLite atomic commits and an indexed alarm queue. Up to 20 due citizens are processed per invocation; payroll cursor catch-up remains bounded. No cross-city transfer or general-purpose multiplayer chat yet. Shared city shard throughput, alarm delays and operating costs need realistic load testing.
+
 ## Next milestones
 
-See [FlowEngine roadmap](../../engine/flowengine/README.md) for shared-world economic and life-system requirements. This is still a per-citizen preview, not a shared multiplayer economy. Public launch requires authenticated accounts, moderation, abuse controls, load and expense testing. Daily alarms are scheduled for employed citizens and outstanding pay; Cloudflare resource consumption grows with activity. Clock-based tests simulate multiple weeks; actual scheduled live alarms require elapsed wall time to verify.
+See [FlowEngine roadmap](../../engine/flowengine/README.md) for shared-world economic and life-system requirements. This is an early shared city economy, not a complete multi-jurisdiction world. Public launch requires authenticated accounts, moderation, abuse controls, load and expense testing. Indexed city alarms are scheduled for employed citizens and outstanding pay; Cloudflare resource consumption grows with activity. Clock-based tests simulate multiple weeks; actual scheduled live alarms require elapsed wall time to verify.
 
 The preview CI builds and tests locally in Workers, verifies the active Worker version and existing workers.dev subdomain, deploys only to the intended preview, and performs version-qualified public smoke tests. No unrelated account settings are modified.

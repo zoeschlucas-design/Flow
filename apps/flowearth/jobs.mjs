@@ -1,3 +1,4 @@
+import {attendanceRecord,attendanceWindow} from './attendance.mjs';
 // Data-driven career definitions; all wages, education and stats are simulated.
 export const DAY=24*60*60*1000, REVIEW_INTERVAL=3*DAY;
 export const COLLEGE=Object.freeze([
@@ -44,7 +45,7 @@ export function payForHours(job,career,city,hours){
   const tax=Math.floor(gross*city.taxPercent/100);
   return {gross,tax,net:gross-tax};
 }
-export const scorePerformance=(job,profile,stats)=>Math.max(0,Math.min(100,Math.floor(Object.keys(job.gains).reduce((sum,key)=>sum+(stats[key]||0),0)*100/job.roles[profile.level].performanceTarget))-(profile.managerPenalty??0));
+export const scorePerformance=(job,profile,stats)=>Math.max(0,Math.min(100,Math.floor(Object.keys(job.gains).reduce((sum,key)=>sum+(stats[key]||0),0)*100/job.roles[profile.level].performanceTarget))-(profile.managerPenalty??0)-(attendanceRecord(profile).penalty??0));
 export function weeklyHours(performance,basis){
   if(basis==='salary')return 40;
   return performance>=95?56:performance>=85?48:performance>=70?40:performance>=50?32:performance>=25?24:16;
@@ -63,17 +64,15 @@ export function draftRoster(weekStart){
   const staff=[['Alex', [8,8,8,8,8,0,0]],['Taylor',[0,8,8,8,8,8,0]],['Jordan',[8,0,8,8,8,0,8]],['Sam',[8,8,0,8,8,8,0]],['Morgan',[8,8,8,0,0,8,8]]];
   return staff.map(([name,availability])=>({name,hours:makeSchedule(weekStart,availability,40)}));
 }
-export function dayEarnings(job,career,city,payroll){
+export function dayEarnings(job,career,city,payroll,attendance=null){
   const rate=hourlyRate(job,career,city), day=payroll.weekDay;
   let gross,hours;
+  const workedMinutes=attendance?.workedMinutes??payroll.schedule[day]*60,paidMinutes=attendance?.paidMinutes??0;
   if(job.basis==='salary'){
-    const weekly=rate*40;
-    gross=Math.floor(weekly/7)+(day<weekly%7?1:0);hours=payroll.schedule[day];
+    const weekly=rate*40;gross=Math.floor(weekly/7)+(day<weekly%7?1:0);hours=workedMinutes/60;
   }else{
-    hours=payroll.schedule[day];
-    const regular=Math.max(0,Math.min(hours,40-payroll.hoursWorked));
-    const overtime=hours-regular;
-    gross=rate*regular+Math.floor(rate*overtime*3/2);
+    const regular=Math.max(0,Math.min(workedMinutes,2400-Math.round(payroll.hoursWorked*60))),overtime=workedMinutes-regular;
+    gross=Math.floor((rate*regular+rate*overtime*1.5+rate*paidMinutes)/60);hours=workedMinutes/60;
   }
   const tax=Math.floor(gross*city.taxPercent/100);
   return {gross,tax,net:gross-tax,hours};
@@ -89,7 +88,7 @@ export function employmentDetails(citizen,city,now=Date.now()){
     manager:role.manager?{deadline:payroll.lastAccruedAt+(7-payroll.weekDay)*DAY,approved:payroll.managerApprovedForWeek===payroll.weekNumber+1,penalty:career.managerPenalty??0,roster:draftRoster(payroll.lastAccruedAt+(7-payroll.weekDay)*DAY)}:null,
     earnedGross:payroll.gross,earnedTax:payroll.tax,earnedNet:payroll.net,advanced:payroll.advanced,
     advanceAvailable:Math.max(0,Math.floor(payroll.net*40/100)-payroll.advanced),
-    nextPayAt:payroll.nextPayAt,nextAccrualAt:payroll.lastAccruedAt+DAY,nextReviewAt:citizen.nextReviewAt,performance:scorePerformance(job,career,citizen.stats),gains:job.gains,
+    nextPayAt:payroll.nextPayAt,nextAccrualAt:payroll.lastAccruedAt+DAY,nextReviewAt:citizen.nextReviewAt,performance:scorePerformance(job,career,citizen.stats),gains:job.gains,attendance:{...attendanceRecord(career),...attendanceWindow(payroll,now)},
     training:career.training,trainingCap:TRAINING_CAP,education:career.education,schoolSessions:SCHOOL_SESSIONS,
     nextTrainingAt:career.lastTrainingAt===null?now:career.lastTrainingAt+DAY,nextSchoolAt:career.lastStudyAt===null?now:career.lastStudyAt+DAY,
     credential:job.credential,tuition:job.tuition,raises:career.raises,raiseLimit:role.maxRaises,

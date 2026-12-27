@@ -8,7 +8,7 @@ A persistent text-based life simulator in which choices, behavior, time, local l
 - Persisted anonymous citizens, cash, savings, energy, reputation, work, rest, banking.
 - Fourteen configurable occupation tracks / 56 ranks, five college programs, six bank products. New occupations start at entry level unless prior career progress exists; job-specific daily stats, performance, weekly schedules (up to 56 hours), 72-hour reviews, training, degree prerequisites, weekly or biweekly regular pay, earned-wage advances, one-time sign-on bonuses, direct deposit, paycards and paper checks. Managers approve simulated weekly rosters. Prior career progress and balances persist on switching.
 - FlowEngine WebAssembly modules validate and perform core transitions. The game host uses an atomic SQLite-backed Durable Object transaction for each citizen.
-- **Not** a shared multiplayer economy yet. Money and all credentials are fictional; simplified, accelerated game rules.
+- City-local shared double-entry ledger, employer funding, payroll escrow, taxes, capital-funded companies, hiring actual local players, limited owner draws, company dissolution, optional manual timecards, leave and attendance warnings. Cross-city transfers, employer operating revenue and multi-jurisdiction governance remain unimplemented. Money and credentials are fictional; simplified game rules.
 
 ## Priority implementation layers
 
@@ -35,4 +35,4 @@ A persistent text-based life simulator in which choices, behavior, time, local l
 See the [engine design and detailed subsystem backlog](README.md) for additional employment, payroll, banking and life-system requirements.
 
 ## Next milestone
-Build durable identities, persistent organizations and a shared transaction/event ledger with employer-funded pay and a town treasury. Then introduce jobs as actual postings, education as course records and government as rule-driven institutions. Expand systems incrementally under the same contract.
+Expand the city ledger to commerce, housing, government, civil agreements, benefits and investment markets; add authenticated identity and cross-city transfer protocols. Jobs are actual city postings and player companies can employ other citizens. Expand systems incrementally under the same contract.

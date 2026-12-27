@@ -1,3 +1,4 @@
+import {attendanceRecord,attendanceWindow,resolveAttendance} from './attendance.mjs';
 import { runFlow } from '../../sdk/cloudflare/runtime.mjs';
 import { DAY, REVIEW_INTERVAL, JOBS, COLLEGE, STAT_NAMES, jobById, programById, initialCareer, employmentDetails, scorePerformance, weeklyHours, makeSchedule, DEFAULT_AVAILABILITY, dayEarnings, TRAINING_CAP, SCHOOL_SESSIONS } from './jobs.mjs';
 import { BANK_PRODUCTS, bankProduct, totalBank, paymentLabel, validateMethod } from './banks.mjs';
@@ -11,7 +12,7 @@ export const CITIES=Object.freeze([
 const cityById=id=>CITIES.find(city=>city.id===id);
 const safeInt=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 const fmt=cents=>'$'+(cents/100).toFixed(2);
-const ACTIONS=new Set(['work','rest','deposit','withdraw','choose-job','resign','train','study','raise','promotion','college-enroll','college-study','open-account','change-pay','advance-pay','cash-check','withdraw-card','set-availability','approve-schedule']);
+const ACTIONS=new Set(['work','rest','deposit','withdraw','choose-job','resign','train','study','raise','promotion','college-enroll','college-study','open-account','change-pay','advance-pay','cash-check','withdraw-card','set-availability','approve-schedule','attendance-mode','clock-in','clock-out','call-out','use-pto','use-sick']);
 export const ERRORS=Object.freeze({
  energy:'You need more energy before doing that.',full:'You are already fully rested.',funds:'Insufficient available funds.',limit:'A preview balance limit was reached.',
  unknown:'That action is not supported.',reputation:'Experience limit reached.',unemployed:'Choose an entry-level job first.',
@@ -30,6 +31,7 @@ export const ERRORS=Object.freeze({
  'no checks':'You have no outstanding paper checks.',
  'no program':'Enroll in a college program first.', 'program complete':'You already earned this degree.',
  'pending payroll':'Settle your outstanding payroll before changing jobs.',
+ 'attendance day':'There is no available shift or an attendance choice was already recorded.', 'manual attendance':'Enable manual timecards for the next day.', 'timecard':'You cannot clock in or out at this time.', 'leave balance':'You do not have enough accrued leave for this scheduled shift.',
  'not manager':'Only a management role can approve staff schedules.', 'already approved':'You already approved the upcoming schedule.',
 });
 function newPayroll(job,career,stats,availability,now){
@@ -70,13 +72,15 @@ export function parseAction(value){
  if(!value||typeof value!=='object'||Array.isArray(value)||!ACTIONS.has(value.action))throw new TypeError('Choose an available action.');
  const {action}=value;
  if(action==='choose-job'&&!jobById(value.jobId))throw new TypeError('Choose an available occupation.');
+ if(action==='choose-job'&&value.employerId!=null&&(typeof value.employerId!=='string'||!/^[a-f0-9-]{36}$/i.test(value.employerId)))throw new TypeError('Choose an available employer.');
  if(action==='college-enroll'&&!programById(value.programId))throw new TypeError('Choose an available college program.');
  if(action==='open-account'&&!bankProduct(value.productId))throw new TypeError('Choose an available bank account.');
  if(action==='set-availability'&&(!Array.isArray(value.availability)||value.availability.length!==7||!value.availability.every(v=>safeInt(v,0,8))))throw new TypeError('Enter seven daily availability values from 0 to 8 hours.');
+ if(action==='attendance-mode'&&typeof value.manual!=='boolean')throw new TypeError('Choose an attendance mode.');
  const needsAmount=['deposit','withdraw','advance-pay','withdraw-card'].includes(action);
  const amount=needsAmount?value.amount:0;
  if(!safeInt(amount,needsAmount?1:0,MAX_BALANCE))throw new TypeError('Enter a positive amount in whole cents.');
- return {action,amount,jobId:value.jobId,programId:value.programId,productId:value.productId,accountId:value.accountId,payMethod:value.payMethod,availability:value.availability};
+ return {action,amount,jobId:value.jobId,employerId:value.employerId??null,programId:value.programId,productId:value.productId,accountId:value.accountId,payMethod:value.payMethod,manual:value.manual,availability:value.availability};
 }
 function runRule(modules,name,inputs,keys){
  const [status,...values]=runFlow(modules[name],inputs).trimEnd().split('\n');
@@ -120,7 +124,7 @@ function accruedPayment(modules,c,payroll,method,at,description){
 // Idempotent daily settlement: apply only completed 24-hour periods from the
 // persisted cursor. All resulting balances, schedules, stats and the cursor
 // are committed together by the host's Durable Object transaction.
-export function settleEmployment(modules,original,now=Date.now()){
+export function settleEmployment(modules,original,now=Date.now(),accounting=null){
  let c=normalizeCitizen(original,now);
  const duePending=c.pendingPayroll.some(p=>p.dueAt<=now);
  const dueActive=c.payroll&&c.payroll.lastAccruedAt+DAY<=now;
@@ -130,6 +134,7 @@ export function settleEmployment(modules,original,now=Date.now()){
  const pending=[];
  for(const p of c.pendingPayroll){
    if(p.dueAt>now||!accruedPayment(modules,c,p,p.method,p.dueAt,'Final paycheck'))pending.push(p);
+   else accounting?.payday(p.net-p.advanced,p.dueAt,'final paycheck');
  }
  c.pendingPayroll=pending;c.payrollBlocked=pending.some(p=>p.dueAt<=now);
  if(!c.payroll)return c;
@@ -137,14 +142,21 @@ export function settleEmployment(modules,original,now=Date.now()){
  assertProfile(profile,job);
  // Bound catch-up per invocation; an overdue cursor schedules another alarm.
  for(let n=0;n<28 && p.lastAccruedAt+DAY<=now;n++){
-   const at=p.lastAccruedAt+DAY,earned=dayEarnings(job,profile,city,p);
+   const at=p.lastAccruedAt+DAY,attendance=resolveAttendance(p,profile),earned=dayEarnings(job,profile,city,p,attendance);
    const next={...p,gross:p.gross+earned.gross,tax:p.tax+earned.tax,net:p.net+earned.net,hoursWorked:p.hoursWorked+earned.hours,lastAccruedAt:at,weekDay:p.weekDay+1};
-   if(next.net>MAX_BALANCE){c.payrollBlocked=true;break;}
+   if(next.net>MAX_BALANCE||accounting&&!accounting.canAccrue(job.id,earned)){c.payrollBlocked=true;break;}
+   let payment=0;
    if(at>=next.nextPayAt){
      if(!accruedPayment(modules,c,next,c.payMethod,next.nextPayAt,'Regular paycheck')){c.payrollBlocked=true;break;}
-     next.gross=0;next.tax=0;next.net=0;next.advanced=0;next.nextPayAt+=job.payDays*DAY;
+     payment=next.net-next.advanced;next.gross=0;next.tax=0;next.net=0;next.advanced=0;next.nextPayAt+=job.payDays*DAY;
    }
+   accounting?.accrue(job.id,earned,at);
+   if(payment)accounting?.payday(payment,at,'regular paycheck');
+   profile.attendance=attendance.record;next.dayStatus=null;next.manualAttendance=p.nextManualAttendance??p.manualAttendance??false;next.nextManualAttendance=next.manualAttendance;
+   if(attendance.warning)journal(c,'attendance','Attendance warning: repeated missed or incomplete shifts.',at);
+   if(!['worked','day off','manual timecard'].includes(attendance.kind))journal(c,'attendance','Shift recorded: '+attendance.kind+'.',at);
    for(const [key,gain] of Object.entries(job.gains)){
+     if(['unpaid callout','missed shift'].includes(attendance.kind))continue;
      c.stats[key]=runRule(modules,'stat',[c.stats[key]??0,gain,1],['points']).points;
    }
    profile.daysAtLevel=Math.min(1_000_000,profile.daysAtLevel+1);profile.daysSinceRaise=Math.min(1_000_000,profile.daysSinceRaise+1);profile.totalDays=Math.min(1_000_000,profile.totalDays+1);
@@ -174,10 +186,10 @@ function detachJob(c){
    if(c.pendingPayroll.length>=30)return false;
    c.pendingPayroll.push({net:c.payroll.net,advanced:c.payroll.advanced,dueAt:c.payroll.nextPayAt,method:{...c.payMethod}});
  }
- c.jobId=null;c.payroll=null;c.nextReviewAt=null;return true;
+ c.jobId=null;c.employerId=null;c.payroll=null;c.nextReviewAt=null;return true;
 }
-export function transition(modules,original,command,now=Date.now()){
- const citizen=settleEmployment(modules,original,now),a=parseAction(command),{action,amount}=a;
+export function transition(modules,original,command,now=Date.now(),alreadySettled=false){
+ const citizen=alreadySettled?original:settleEmployment(modules,original,now),a=parseAction(command),{action,amount}=a;
  let c=clone(citizen),text,rule;
  const city=cityById(c.cityId);
  if(!city)throw new Error('Unknown city');
@@ -186,6 +198,25 @@ export function transition(modules,original,command,now=Date.now()){
  if(['choose-job','resign','raise','promotion'].includes(action)&&c.payroll&&c.payroll.lastAccruedAt+DAY<=now)return reject('pending payroll');
  if(action==='set-availability'){
    c.availability=[...a.availability];text='Updated availability for the next workweek.';
+ }else if(['attendance-mode','clock-in','clock-out','call-out','use-pto','use-sick'].includes(action)){
+   if(!c.jobId)return reject('unemployed');
+   const p=c.payroll,profile=c.careerProfiles[c.jobId],window=attendanceWindow(p,now);
+   if(p.lastAccruedAt+DAY<=now)return reject('pending payroll');
+   if(action==='attendance-mode'){
+    p.nextManualAttendance=a.manual;text=a.manual?'Manual timecards begin next workday.':'Automatic attendance resumes next workday.';
+   }else if(action==='clock-in'){
+    if(!p.manualAttendance)return reject('manual attendance');
+    if(!window.canClockIn)return reject('timecard');
+    p.dayStatus={kind:'clock',inAt:now,outAt:null};text='Clocked in.';
+   }else if(action==='clock-out'){
+    if(p.dayStatus?.kind!=='clock'||p.dayStatus.outAt!==null||now-p.dayStatus.inAt<60000)return reject('timecard');
+    p.dayStatus.outAt=Math.min(now,window.endsAt);text='Clocked out. Wages accrue at the end of the employment day.';
+   }else{
+    if(!window.scheduledMinutes||p.dayStatus||now>=window.endsAt)return reject('attendance day');
+    const record=attendanceRecord(profile),kind=action==='use-pto'?'pto':action==='use-sick'?'sick':'callout';
+    if(kind==='pto'&&record.ptoMinutes<window.scheduledMinutes||kind==='sick'&&record.sickMinutes<window.scheduledMinutes)return reject('leave balance');
+    p.dayStatus={kind};text=kind==='callout'?'Reported an unpaid absence.':kind==='pto'?'Scheduled paid time off.':'Scheduled sick leave.';
+   }
  }else if(action==='approve-schedule'){
    const job=jobById(c.jobId),profile=job&&c.careerProfiles[job.id],p=c.payroll;
    if(!job||!job.roles[profile.level].manager)return reject('not manager');
@@ -209,13 +240,14 @@ export function transition(modules,original,command,now=Date.now()){
    c.cash=rule.cash;if(action==='cash-check')c.checks={balance:rule.bank,count:0};else c.payCard=rule.bank;
    text='Received '+fmt(transfer)+' as cash.';
  }else if(action==='choose-job'){
-   if(c.jobId===a.jobId)return reject('already employed');
+   if(c.jobId===a.jobId&&(c.employerId??null)===(a.employerId??null))return reject('already employed');
    const job=jobById(a.jobId),method=validateMethod(c,a.payMethod);
    if(!method)return reject('pay method');
    if(job.degree&&!c.college[job.degree]?.graduatedAt)return reject('degree');
    if(c.payrollBlocked||!detachJob(c))return reject('pending payroll');
    const profile=c.careerProfiles[job.id]??initialCareer();assertProfile(profile,job);
-   c.careerProfiles[job.id]=profile;c.jobId=job.id;c.payMethod=method;c.payroll=newPayroll(job,profile,c.stats,c.availability,now);c.nextReviewAt=now+REVIEW_INTERVAL;
+   if(profile.attendance)profile.attendance={...profile.attendance,ptoMinutes:0,sickMinutes:0,penalty:0};
+   c.careerProfiles[job.id]=profile;c.jobId=job.id;c.employerId=a.employerId??null;c.payMethod=method;c.payroll=newPayroll(job,profile,c.stats,c.availability,now);c.nextReviewAt=now+REVIEW_INTERVAL;
    let bonus=0;
    if(!profile.bonusClaimed){bonus=job.bonus;if(!credit(modules,c,method,bonus))return reject('limit');profile.bonusClaimed=true;}
    text='Hired as '+job.roles[profile.level].title+'. '+(job.payDays===7?'Weekly':'Biweekly')+' pay.'+(bonus?' '+fmt(bonus)+' sign-on bonus.':'');

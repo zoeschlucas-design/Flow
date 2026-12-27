@@ -108,3 +108,109 @@ test('invalid inputs rejected and browser script parses',()=>{
  for(const a of [{action:'hack'},{action:'choose-job',jobId:'bad'},{action:'advance-pay',amount:-1},{action:'set-availability',availability:[9,0,0,0,0,0,0]}])assert.throws(()=>parseAction(a),TypeError);
  const html=renderPage('test');assert.match(html,/Employer payroll app/);new Function(html.match(/<script nonce="test">([\s\S]*?)<\/script>/)[1]);
 });
+
+import {DatabaseSync} from 'node:sqlite';
+import {CityEconomy,EMPLOYER_CAPITAL,parseBusinessAction} from './economy.mjs';
+const alice='a'.repeat(64),bob='b'.repeat(64),businessId='12345678-1234-4123-8123-123456789abc';
+function cityStore(){
+ const db=new DatabaseSync(':memory:');
+ const api={exec:(q,...params)=>db.prepare(q).all(...params)};
+ const economy=new CityEconomy(api,modules);
+ const txn=fn=>{db.exec('BEGIN');try{const value=fn();db.exec('COMMIT');return value;}catch(err){db.exec('ROLLBACK');throw err;}};
+ txn(()=>economy.init(start));return {db,economy,txn};
+}
+const totalInCity=e=>e.one('SELECT SUM(balance) AS amount FROM accounts').amount;
+test('shared ledger creates finite city capital and idempotently imports existing citizens and pay escrow',()=>{
+ const {economy:e,txn}=cityStore();
+ const old=settle(hire(citizen(),'logistics','card'),1);
+ txn(()=>e.import(alice,old,start+DAY));txn(()=>e.import(alice,old,start+DAY));
+ assert.equal(e.balance('wallet:'+alice),30000);
+ assert.equal(e.balance('payroll-escrow:'+alice),old.payroll.net);
+ assert.equal(e.market().citizens,1);assert.equal(totalInCity(e),100000000000);
+});
+test('two citizens share actual employer budget; daily gross is reserved with withholding; weekly payday moves escrow only once',()=>{
+ const {economy:e,txn}=cityStore();
+ for(const id of [alice,bob]){
+  txn(()=>e.import(id,citizen(),start));
+  assert.equal(txn(()=>e.action(id,e.load(id),{action:'choose-job',jobId:'logistics',payMethod:'card'},start+1000,businessId)).status,200);
+ }
+ assert.equal(e.market().employers.find(j=>j.industry==='logistics').employees,2);
+ const initial=e.balance('employer:logistics');assert.equal(initial,EMPLOYER_CAPITAL-10000);
+ for(const id of [alice,bob])txn(()=>e.settle(id,e.load(id),start+DAY+1000));
+ const a=e.load(alice),gross=a.payroll.gross;
+ assert.equal(e.balance('employer:logistics'),initial-gross*2);
+ assert.equal(e.balance('treasury'),a.payroll.tax*2);
+ assert.equal(e.balance('payroll-escrow:'+alice),a.payroll.net);
+ const amount=Math.floor(a.payroll.net*.4),result=txn(()=>e.action(alice,a,{action:'advance-pay',amount},start+DAY+2000,businessId));
+ assert.equal(result.status,200);assert.equal(e.balance('payroll-escrow:'+alice),a.payroll.net-amount);
+ const at=start+7*DAY+2000;for(const id of [alice,bob])txn(()=>e.settle(id,e.load(id),at));
+ const paid=e.load(alice);assert.equal(paid.payroll.net,0);assert.equal(e.balance('payroll-escrow:'+alice),0);
+ const count=e.one('SELECT COUNT(*) AS n FROM journal').n;
+ txn(()=>e.settle(alice,e.load(alice),at));assert.equal(e.one('SELECT COUNT(*) AS n FROM journal').n,count);
+ assert.equal(totalInCity(e),100000000000);
+});
+test('funding shortages do not create wages or lose the accrual cursor',()=>{
+ const {economy:e,txn}=cityStore();txn(()=>e.import(alice,citizen(),start));
+ txn(()=>e.action(alice,e.load(alice),{action:'choose-job',jobId:'retail',payMethod:'card'},start+1000,businessId));
+ txn(()=>e.transfer('employer:retail','opening-reserve',e.balance('employer:retail'),start+2000,'test funding depletion'));
+ const c=txn(()=>e.settle(alice,e.load(alice),start+DAY+1000));assert.equal(c.payroll.net,0);assert.equal(c.payrollBlocked,true);assert.equal(c.payroll.lastAccruedAt,start+1000);
+ assert.equal(totalInCity(e),100000000000);
+});
+test('businesses use founder cash, enforce ownership and unique local names, separate funds, draw and contribute atomically',()=>{
+ const {economy:e,txn}=cityStore();
+ txn(()=>e.import(alice,citizen(),start));txn(()=>e.import(bob,citizen(),start));
+ const a=parseBusinessAction({action:'found-business',name:'Maple Supply',industry:'retail',amount:10000});
+ const created=txn(()=>e.action(alice,e.load(alice),a,start+1000,businessId));assert.equal(created.status,200);assert.equal(created.citizen.cash,15000);
+ assert.equal(created.citizen.businesses[0].balance,10000);assert.equal(e.market().businesses[0].name,'Maple Supply');assert.equal(e.public(e.load(bob),bob,start).businesses.length,0);
+ assert.equal(txn(()=>e.action(bob,e.load(bob),a,start+2000,crypto.randomUUID())).status,409);
+ assert.equal(txn(()=>e.action(bob,e.load(bob),{action:'business-draw',businessId,amount:1},start+2000,crypto.randomUUID())).status,409);
+ assert.equal(txn(()=>e.action(alice,e.load(alice),{action:'business-contribute',businessId,amount:5000},start+3000,crypto.randomUUID())).status,200);
+ const drawn=txn(()=>e.action(alice,e.load(alice),{action:'business-draw',businessId,amount:2000},start+5000,crypto.randomUUID()));
+ assert.equal(drawn.citizen.cash,12000);assert.equal(drawn.citizen.businesses[0].balance,13000);
+ assert.equal(totalInCity(e),100000000000);
+ const before=e.load(alice);
+ assert.throws(()=>txn(()=>{e.transfer('wallet:'+alice,'business:'+businessId,1,start,'test interruption');throw Error('rollback');}));
+ assert.deepEqual(e.load(alice),before);assert.equal(e.balance('business:'+businessId),13000);
+});
+test('player-owned companies create jobs, hire another citizen and fund payroll from company capital',()=>{
+ const {economy:e,txn}=cityStore();
+ txn(()=>e.import(alice,{...citizen(),cash:150000},start));txn(()=>e.import(bob,citizen(),start));
+ const created=txn(()=>e.action(alice,e.load(alice),{action:'found-business',name:'Maple Retail',industry:'retail',amount:100000},start+1000,businessId));
+ assert.equal(created.status,200);
+ const open=txn(()=>e.action(alice,e.load(alice),{action:'business-hiring',businessId,positions:1},start+2000,crypto.randomUUID()));
+ assert.equal(open.status,200);
+ const hireOrder={action:'choose-job',jobId:'retail',payMethod:'card',employerId:businessId};
+ const hired=txn(()=>e.action(bob,e.load(bob),hireOrder,start+3000,crypto.randomUUID()));
+ assert.equal(hired.status,200);assert.equal(hired.citizen.employerName,'Maple Retail');assert.equal(e.employees(businessId),1);
+ const cityEmployer=e.balance('employer:retail'),before=e.balance('business:'+businessId);
+ txn(()=>e.settle(bob,e.load(bob),start+DAY+3000));
+ const c=e.load(bob);assert.equal(e.balance('business:'+businessId),before-c.payroll.gross);assert.equal(e.balance('employer:retail'),cityEmployer);
+ assert.equal(txn(()=>e.action(alice,e.load(alice),{action:'business-draw',businessId,amount:e.balance('business:'+businessId)},start+DAY+4000,crypto.randomUUID())).status,409);
+ assert.equal(txn(()=>e.action(alice,e.load(alice),{action:'business-hiring',businessId,positions:0},start+DAY+5000,crypto.randomUUID())).status,409);
+ txn(()=>e.action(bob,e.load(bob),{action:'resign'},start+DAY+5000,crypto.randomUUID()));
+ assert.equal(e.employees(businessId),0);
+ const final=e.load(bob).pendingPayroll[0];assert.ok(final.net>0);
+ txn(()=>e.settle(bob,e.load(bob),start+14*DAY+5000));assert.equal(e.load(bob).payCard,final.net);
+ assert.equal(totalInCity(e),100000000000);
+});
+test('manual attendance records actual hourly minutes and penalizes missing a scheduled shift',()=>{
+ let c=hire(citizen(),'retail','card');c=act(c,'attendance-mode',{manual:true}).citizen;
+ c=settle(c,1);assert.equal(view(c,1).employment.attendance.mode,'manual');const day1=c.payroll.net;
+ const day2=start+DAY;
+ c=transition(modules,c,{action:'clock-in'},day2+3600000).citizen;
+ c=transition(modules,c,{action:'clock-out'},day2+5*3600000).citizen;
+ c=settle(c,2);assert.equal(c.payroll.net-day1,4860);
+ assert.equal(c.careerProfiles.retail.attendance.workedMinutes,720);
+ const earned=c.payroll.net;c=settle(c,3);
+ assert.equal(c.payroll.net,earned);assert.equal(c.careerProfiles.retail.attendance.noShows,1);
+ assert.ok(c.careerProfiles.retail.attendance.penalty>=10);
+});
+test('paid leave requires accrued leave; hourly PTO is paid and does not count as overtime work',()=>{
+ let c=hire(citizen(),'retail','card');
+ assert.equal(act(c,'use-pto').status,'leave balance');
+ c.careerProfiles.retail.attendance={workedMinutes:12000,ptoMinutes:480,sickMinutes:0,noShows:0,callouts:0,penalty:0,warnings:0};
+ c=act(c,'use-pto').citizen;c=settle(c,1);
+ assert.equal(c.payroll.net,9720);assert.equal(c.payroll.hoursWorked,0);assert.equal(c.careerProfiles.retail.attendance.ptoMinutes,0);
+ c=act(c,'call-out',{},1).citizen;c=settle(c,2);assert.equal(c.payroll.net,9720);
+ assert.equal(c.careerProfiles.retail.attendance.callouts,1);
+});

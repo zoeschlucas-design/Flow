@@ -9,6 +9,7 @@ import pay from './build/pay.wasm';
 import stat from './build/stat.wasm';
 import { CITIES, JOBS, COLLEGE, STAT_NAMES, BANK_PRODUCTS, createCitizen, publicCitizen, parseAction, settleEmployment, nextAlarm, transition, ERRORS } from './game.mjs';
 import { renderPage } from './ui.mjs';
+import { CityEconomy, parseBusinessAction, MIN_STARTUP } from './economy.mjs';
 
 const modules = { work, rest, bank, raise, promotion, learning, pay, stat };
 const cookieName = '__Host-flowearth';
@@ -39,66 +40,94 @@ async function body(request) {
   } finally { reader.releaseLock(); }
 }
 
+const parseCommand=input=>parseBusinessAction(input)??parseAction(input);
+const validCity=id=>CITIES.some(c=>c.id===id);
+
+// The original citizen DO remains the stable identity/session router. Its old
+// snapshot is frozen and imported exactly once by the city's canonical store.
+// A retry after an interrupted import cannot duplicate opening money.
 export class Citizen extends DurableObject {
-  // Storage transaction commits the payroll cursor, money, stats, and the
-  // next scheduling decision together. Alarms can retry without double pay.
-  async commit(tx, before, after, now, forceAlarm=false){
-    if(after!==before)await tx.put('citizen',after);
-    const alarm=nextAlarm(after,now);
-    const current=await tx.getAlarm();
-    if(alarm!==null&&(forceAlarm||current!==alarm))await tx.setAlarm(alarm);
-    if(alarm===null&&current!==null)await tx.deleteAlarm();
+  async forward(path,input={}){
+    const route=await this.ctx.storage.transaction(async tx=>{
+      let seed=await tx.get('citizen');
+      const imported=await tx.get('imported');
+      if(!seed&&path==='/create'){
+        seed=createCitizen(input.name,input.cityId,Date.now());await tx.put('citizen',seed);
+      }
+      if(!seed)return null;
+      return {cityId:seed.cityId,initial:imported?null:seed};
+    });
+    if(!route)return path==='/state'?json({citizen:null}):json({error:'Create a citizen first.'},404);
+    const stub=this.env.CITY_ECONOMIES.get(this.env.CITY_ECONOMIES.idFromName(route.cityId));
+    const response=await stub.fetch('https://economy.internal'+path,{method:'POST',body:JSON.stringify({id:this.ctx.id.toString(),initial:route.initial,action:input})});
+    if(response.ok){
+      await this.ctx.storage.transaction(async tx=>{
+        await tx.put('imported',true);await tx.deleteAlarm();
+      });
+    }
+    return response;
   }
   async alarm(){
-    await this.ctx.storage.transaction(async tx=>{
-      const current=await tx.get('citizen');
-      if(!current)return;
-      const now=Date.now(),next=settleEmployment(modules,current,now);
-      await this.commit(tx,current,next,now,true);
-    });
+    const response=await this.forward('/state');
+    if(!response.ok)throw new Error('Citizen migration must be retried');
   }
-  async fetch(request) {
-    const path = new URL(request.url).pathname;
-    if (path==='/state' && request.method==='GET') return this.ctx.storage.transaction(async tx=>{
-      const current=await tx.get('citizen');
-      if(!current)return json({citizen:null});
-      const now=Date.now(),next=settleEmployment(modules,current,now);
-      await this.commit(tx,current,next,now);
-      return json({citizen:publicCitizen(next,now)});
-    });
-    if (path==='/create' && request.method==='POST') {
-      const input=await request.json();
-      return this.ctx.storage.transaction(async tx => {
-        const existing=await tx.get('citizen'),now=Date.now();
-        if(existing){
-          const next=settleEmployment(modules,existing,now);await this.commit(tx,existing,next,now);
-          return json({citizen:publicCitizen(next,now)});
-        }
-        const citizen=createCitizen(input.name,input.cityId,now);
-        await this.commit(tx,null,citizen,now);
-        return json({citizen:publicCitizen(citizen,now)},201);
-      });
-    }
-    if (path==='/action' && request.method==='POST') {
-      const action = parseAction(await request.json());
-      return this.ctx.storage.transaction(async tx => {
-        const current=await tx.get('citizen');
-        if (!current) return json({error:'Create a citizen first.'},404);
-        const now=Date.now(),citizen=settleEmployment(modules,current,now);
-        if (now-citizen.lastActionAt < 1000){
-          await this.commit(tx,current,citizen,now);
-          return json({error:'Wait a moment before your next action.',citizen:publicCitizen(citizen,now)},429);
-        }
-        const result=transition(modules,citizen,action,now);
-        if (result.status!=='ok') {
-          await this.commit(tx,current,citizen,now);
-          return json({error:ERRORS[result.status],citizen:publicCitizen(citizen,now)},409);
-        }
-        await this.commit(tx,current,result.citizen,now);
-        return json({citizen:publicCitizen(result.citizen,now)});
-      });
-    }
+  async fetch(request){
+    const path=new URL(request.url).pathname;
+    if(path==='/state'&&request.method==='GET')return this.forward(path);
+    if(['/create','/action'].includes(path)&&request.method==='POST')return this.forward(path,await request.json());
     return json({error:'Not found.'},404);
+  }
+}
+
+// All city-local payroll, employers, businesses, citizens and ledger entries
+// share one SQLite transaction. Cities are independent shards; no cross-city
+// transfers yet. Due work is indexed, batched, and scheduled without a full scan.
+export class City extends DurableObject {
+  constructor(ctx,env){
+    super(ctx,env);
+    this.economy=new CityEconomy(ctx.storage.sql,modules);
+    ctx.storage.transactionSync(()=>this.economy.init(Date.now()));
+  }
+  async scheduled(operation){
+    // Install a short recovery alarm *before* any mutating transaction.
+    // An interruption between commit and final alarm selection cannot strand it.
+    const now=Date.now(),backup=now+60000,old=await this.ctx.storage.getAlarm();
+    if(old===null||old>backup)await this.ctx.storage.setAlarm(backup);
+    const result=operation();
+    const next=this.economy.nextDue();
+    if(next===null)await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(Math.max(Date.now()+1000,next));
+    return result;
+  }
+  async alarm(){
+    await this.ctx.blockConcurrencyWhile(async()=>this.scheduled(()=>{
+      const now=Date.now();
+      for(const {id} of this.economy.due(now,20)){
+        this.ctx.storage.transactionSync(()=>{
+          const citizen=this.economy.load(id);
+          if(citizen)this.economy.settle(id,citizen,now);
+        });
+      }
+    }));
+  }
+  async fetch(request){
+    const path=new URL(request.url).pathname;
+    if(path==='/market'&&request.method==='GET')return json(this.economy.market());
+    if(!['/create','/state','/action'].includes(path)||request.method!=='POST')return json({error:'Not found.'},404);
+    const input=await request.json();
+    if(typeof input.id!=='string'||!/^[a-f0-9]{64}$/.test(input.id))return json({error:'Invalid citizen identity.'},400);
+    const action=path==='/action'?parseCommand(input.action):null;
+    return this.ctx.blockConcurrencyWhile(async()=>this.scheduled(()=>this.ctx.storage.transactionSync(()=>{
+      const now=Date.now(),existing=this.economy.load(input.id);
+      let c=existing??this.economy.import(input.id,input.initial,now);
+      if(!c)return json({error:'Citizen record is unavailable.'},404);
+      c=this.economy.settle(input.id,c,now);
+      if(path==='/action'){
+        const {status,...result}=this.economy.action(input.id,c,action,now,crypto.randomUUID());
+        return json(result,status);
+      }
+      return json({citizen:this.economy.public(c,input.id,now)},path==='/create'&&!existing?201:200);
+    })));
   }
 }
 
@@ -117,9 +146,14 @@ export default {
         return new Response(renderPage(nonce),{ headers:{...headers,'Content-Type':'text/html; charset=utf-8',
           'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` } });
       }
-      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.3.0'});
+      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.4.0'});
       let session=readSession(request);
-      if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS,college:COLLEGE,stats:STAT_NAMES,bankProducts:BANK_PRODUCTS});
+      if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS,college:COLLEGE,stats:STAT_NAMES,bankProducts:BANK_PRODUCTS,minStartup:MIN_STARTUP});
+      if (pathname==='/api/market' && request.method==='GET') {
+        const city=new URL(request.url).searchParams.get('city');
+        if(!validCity(city))return json({error:'Choose a city.'},400);
+        return env.CITY_ECONOMIES.get(env.CITY_ECONOMIES.idFromName(city)).fetch('https://economy.internal/market');
+      }
       if (pathname==='/api/citizen' && request.method==='GET') {
         if (!session) return json({citizen:null});
         return env.CITIZENS.get(env.CITIZENS.idFromName(session)).fetch('https://citizen.internal/state');
@@ -142,7 +176,7 @@ export default {
         }
         if (!session) return json({error:'Create a citizen first.'},401);
         let action;
-        try { action=parseAction(input); } catch(error){ return json({error:error.message},400); }
+        try { action=parseCommand(input); } catch(error){ return json({error:error.message},400); }
         return env.CITIZENS.get(env.CITIZENS.idFromName(session)).fetch('https://citizen.internal/action',
           {method:'POST',body:JSON.stringify(action)});
       }

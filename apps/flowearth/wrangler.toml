@@ -11,3 +11,11 @@ class_name = "Citizen"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Citizen"]
+
+[[durable_objects.bindings]]
+name = "CITY_ECONOMIES"
+class_name = "City"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["City"]

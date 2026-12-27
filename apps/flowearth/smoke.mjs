@@ -12,12 +12,12 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.3.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.4.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
   const response=await req('/health');
-  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5){health=payload;break;}}}
+  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000){health=payload;break;}}}
  }catch{}
  await sleep(2000);
 }
@@ -81,3 +81,20 @@ const {serverNow:ignored,...saved}=(await loaded.json()).citizen;
 const {serverNow:ignored2,...expected}=state;assert.deepEqual(saved,expected);
 const isolated=await req('/api/citizen','GET',undefined,false);assert.equal((await isolated.json()).citizen,null);
 console.log('PASS saved citizen reload, alarm cancellation and guest isolation');
+const beforeCash=state.cash,companyName='Preview Test '+crypto.randomUUID().slice(0,8);
+state=await action('found-business',{name:companyName,industry:'retail',amount:10000});
+const b=state.businesses[0];assert.equal(b.balance,10000);assert.equal(state.cash,beforeCash-10000);
+state=await action('business-hiring',{businessId:b.id,positions:2});assert.equal(state.businesses[0].positions,2);
+const market=await (await req('/api/market?city=brookfield')).json();assert.ok(market.businesses.some(x=>x.id===b.id&&x.positions===2));assert.ok(market.employers.some(x=>x.industry==='retail'));
+console.log('PASS founder-funded company and shared public job positions');
+const firstCookie=cookie;
+const second=await req('/api/citizen','POST',{name:'Second Preview Tester',cityId:'brookfield'},false);
+assert.equal(second.status,201);cookie=second.headers.get('set-cookie').split(';')[0];
+assert.equal((await second.json()).citizen.businesses.length,0);
+await reject('business-draw',{businessId:b.id,amount:1});
+await reject('choose-job',{jobId:'retail',employerId:b.id,payMethod:'card'});
+console.log('PASS business ownership authorization and payroll funding requirement');
+cookie=firstCookie;
+state=await action('business-close',{businessId:b.id});assert.equal(state.businesses.length,0);assert.equal(state.cash,beforeCash);
+console.log('PASS company dissolution returns available owner capital');
+
