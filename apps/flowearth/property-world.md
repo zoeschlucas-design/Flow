@@ -1,0 +1,16 @@
+# Property, infrastructure and living-world preview
+
+All goods, money, property titles, vehicles, weather, tax, insurance and rates are fictional game models. This module uses the existing finite city currency, shared ledger and applied compiled Flow assessment rule rather than creating money.
+
+## Property and vehicle system
+- Each city has limited property and vehicle stock. Five property types include land and four residences; four vehicle models have different costs and running costs. Price shifts weekly using a deterministic local market index. Buy outright or finance with 20% mortgage/15% auto down payment, approved employment/credit and total modeled monthly obligations limited to 35% monthly gross income.
+- Amortizing loans use fixed 4.8–7.2% mortgage and 9.6–12% vehicle rates (annual) according to simulated score. Monthly interest and payments reduce outstanding debt; missed payments change simulated credit. Foreclosure after three delinquent months, auto repossession after two. Liquidation is nonrecourse in this preview: available proceeds settle debt, taxes, utility balances, then equity; deficiency can be written off. A voluntary sale requires sufficient cash for negative equity. No borrower can sell another's asset.
+- Residential property generates monthly taxes and utilities. Players can pay balances, suffer disconnection, maintain optional insurance and repair eligible storm damage using actual finite insurer payouts less deductible. Land has tax only. A rented home and owned investment property may coexist in this release.
+- Vehicles require annual registration, monthly insurance, fuel, and service. Trips to local districts incur cash/energy/fuel/wear and a one-hour cooldown. Walking, bus, and ride services are alternative transport. Location is abstract and does not block existing jobs or other activities.
+- Registered assets and their debts are city-local; they must be sold before relocation. In this early release there is no peer-to-peer property transfer, property construction, tenant leasing, vehicle collision model, or national mortgage underwriting.
+
+## Living world
+- Daily deterministic local weather events and week-based pricing, finite fuel, food, supplies and maintenance materials, daily replenishment subject to storm and supply disruptions, scarcity and supply shock pricing, three days of generated city news. The same weather event cannot damage a property twice.
+- Shared inventory is sold to citizens and actual eligible local businesses can procure city supply contracts with money funded by the supplier. Purchases of food and household goods go into the existing consumable inventory. Company orders reduce existing storefront stock.
+- Elected city mayors spend actual public treasury funds to commission seven-day transit, utility and logistics projects; four levels per kind affect transit cost, utility cost or stock replenishment. A district policy from the governance module further discounts utilities and transit.
+- Market/public GET queries project changes without mutating accounts or inventory. Stored due cursors keep asset replay bounded; all account balances are conserved. This is a deterministic city-level simulation, not a full national physical supply-chain or traffic model.

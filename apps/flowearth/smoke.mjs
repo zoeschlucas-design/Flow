@@ -12,12 +12,12 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.7.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.13.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
   const response=await req('/health');
-  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3){health=payload;break;}}}
+  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3&&catalog.extensions?.length===3){health=payload;break;}}}
  }catch{}
  await sleep(2000);
 }
@@ -127,6 +127,50 @@ const previous=buyer.cash;
 buyer=await action('medical-visit');assert.equal(buyer.cash,previous-6000);
 await reject('medical-visit');
 console.log('PASS simulated wellness visit, cash settlement, and eligibility guards');
+const expanded=await (await req('/api/world')).json();
+assert.deepEqual(expanded.extensions.map(x=>x.key).sort(),['justiceFamily','marketsGovernance','propertyWorld']);
+assert.ok(expanded.extensions.every(x=>x.sections.length));
+const extensionState=(await (await req('/api/citizen')).json()).citizen;
+const extensionMarket=await (await req('/api/market?city=brookfield')).json();
+for(const key of expanded.extensions.map(x=>x.key)){assert.ok(extensionState.extensions[key]);assert.ok(extensionMarket.extensions[key]);assert.equal(extensionState[key],undefined);}
+console.log('PASS six-system catalogs, private/public state boundaries and city-local market integration');
 
 
 
+
+// New controls act on dedicated smoke accounts; no user-created ballot or title
+// is touched. Longer court, mortgage, elections and dividend paths are covered
+// by the clock-driven SQLite integration suite.
+const buyerCookie=cookie;
+const cityExpansion=extensionMarket.extensions;
+buyer=await action('local-trip',{destination:'center',mode:'walk'});assert.equal(buyer.extensions.propertyWorld.location,'center');
+assert.ok(buyer.extensions.propertyWorld.transportSummary.length);
+await reject('purchase-property',{type:'land',payment:'cash',insurance:'none'});
+const food=cityExpansion.propertyWorld.goods.find(x=>x.id==='food');
+assert.ok(food?.stock>=0&&food.price>0);
+const stateBeforeBudget=buyer.cash;
+buyer=await action('jf-set-budget',{amount:1500});
+assert.equal(buyer.extensions.justiceFamily.weeklyBudget,1500);assert.equal(buyer.cash,stateBeforeBudget);
+await reject('mg-stabilize-trade',{amount:10000});
+console.log('PASS local transportation, housing affordability, shared supply, family budget and district spending authorization');
+cookie=firstCookie;
+const offer=await action('jf-offer-contract',{person:secondHandle,kind:'service fee',amount:100,days:1});
+const contract=offer.extensions.justiceFamily.outgoingOffers.find(x=>x.debtor.handle===secondHandle);
+assert.ok(contract);
+cookie=buyerCookie;
+buyer=await action('jf-answer-contract',{contractId:contract.id,choice:'accept'});
+const beforePayment=buyer.cash,requestId=crypto.randomUUID();
+await sleep(1100);
+const payment={action:'jf-pay-contract',contractId:contract.id,amount:100,requestId};
+const paid=await req('/api/action','POST',payment);
+assert.equal(paid.status,200);assert.equal((await paid.json()).citizen.cash,beforePayment-100);
+const repeated=await req('/api/action','POST',payment);
+assert.equal(repeated.status,200);const replay=await repeated.json();assert.equal(replay.replayed,true);assert.equal(replay.citizen.cash,beforePayment-100);
+console.log('PASS signed two-citizen contract with exactly-once payment');
+cookie=firstCookie;
+let stockQuote=(await (await req('/api/market?city=brookfield')).json()).extensions.marketsGovernance.stocks.find(s=>s.kind==='institution'&&s.available>0);
+assert.ok(stockQuote);
+state=await action('mg-buy-share',{security:stockQuote.id,quantity:1,unitPrice:stockQuote.ask});assert.equal(state.extensions.marketsGovernance.portfolio.find(p=>p.id===stockQuote.id).quantity,1);
+stockQuote=(await (await req('/api/market?city=brookfield')).json()).extensions.marketsGovernance.stocks.find(s=>s.id===stockQuote.id);
+state=await action('mg-sell-share',{security:stockQuote.id,quantity:1,unitPrice:stockQuote.bid});assert.equal(state.extensions.marketsGovernance.portfolio.length,0);
+console.log('PASS funded share purchase, portfolio registry and real sellback');

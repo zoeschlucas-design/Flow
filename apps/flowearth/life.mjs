@@ -274,9 +274,11 @@ export function lifeAction(e,id,c,a,now,newId){
   const m=marriage(e,id);if(!m)return fail('You are not married.');
   e.exec('UPDATE marriages SET ended=? WHERE id=?',now,m.id);message='Civil marriage ended. Separate balances remain separate.';
  }else if(action==='set-will'){
+  if(e.one("SELECT id FROM jf_estates WHERE donor=? AND status='pending'",id))return fail('Resolve the pending legacy allocation before changing your will.');
   const other=target('person');if(!other||other.id===id)return fail('Choose another citizen as beneficiary.');
-  e.exec('INSERT INTO wills VALUES (?,?,?,?) ON CONFLICT(citizen) DO UPDATE SET beneficiary=excluded.beneficiary,percent=excluded.percent,modified=excluded.modified',id,other.id,a.percent,now);message='Will registered. Estate distribution is not active in this preview.';
+  e.exec('INSERT INTO wills VALUES (?,?,?,?) ON CONFLICT(citizen) DO UPDATE SET beneficiary=excluded.beneficiary,percent=excluded.percent,modified=excluded.modified',id,other.id,a.percent,now);message='Will registered. Eligible older citizens may prepare a voluntary, beneficiary-consented legacy cash allocation.';
  }else if(action==='revoke-will'){
+  if(e.one("SELECT id FROM jf_estates WHERE donor=? AND status='pending'",id))return fail('Resolve the pending legacy allocation before revoking your will.');
   e.exec('DELETE FROM wills WHERE citizen=?',id);message='Will revoked.';
  }else if(action==='apply-residency'){
   const origin=CITIES.find(x=>x.id===c.cityId),dest=CITIES.find(x=>x.id===a.destination);
@@ -330,6 +332,7 @@ function relocationEligibility(e,id,c,destination,now){
  if(marriage(e,id)||e.one("SELECT id FROM marriage_requests WHERE (sender=? OR recipient=?) AND status='pending'",id,id)||e.one('SELECT citizen FROM wills WHERE citizen=? OR beneficiary=?',id,id))return 'Resolve local marriage, open proposals and will designations before moving in this preview.';
  if(e.one("SELECT id FROM claims WHERE (claimant=? OR respondent=?) AND status IN ('filed','contested')",id,id))return 'Resolve outstanding civil claims before moving.';
  if(e.one('SELECT citizen FROM mayor WHERE citizen=? AND term_ends>?',id,now)||e.one('SELECT c.citizen FROM candidates c JOIN ballots b ON b.id=c.ballot WHERE c.citizen=? AND b.result IS NULL',id))return 'Resolve your elected office or active candidacy before relocating.';
+ const extensionBlock=e.extensionMoveBlock?.(id,c,now);if(extensionBlock)return extensionBlock;
  const minimum=permit.foreign?25000:10000;
  if(e.balance(wallet(id))<minimum)return 'Insufficient personal funds for destination residency.';
  return null;

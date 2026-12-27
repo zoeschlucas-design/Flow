@@ -2,12 +2,12 @@ export function renderPage(nonce){
 return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlowEarth — Citizen portal</title>
 <style>
 :root{color-scheme:light;--ink:#172b26;--muted:#60746d;--line:#dce5df;--paper:#f5f7f3;--white:#fff;--green:#215b45;--deep:#183d30}*{box-sizing:border-box}body{margin:0;background:var(--paper);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);line-height:1.5}button,input,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}header{background:var(--deep);color:white;padding:19px clamp(20px,5vw,64px);display:flex;align-items:center;justify-content:space-between;gap:15px}header strong{font-size:24px;letter-spacing:-1px}header small{color:#c3dfd0;font-size:12px}main{max-width:1180px;margin:auto;padding:clamp(20px,4vw,40px)}h1,h2,h3,p{margin:0}h1{font:600 clamp(30px,5vw,45px)/1.2 Georgia,serif;letter-spacing:-1px}h2{font-size:18px;letter-spacing:-.4px;margin-bottom:12px}h3{font-size:13px;color:var(--muted);font-weight:650}p{color:var(--muted);font-size:14px}small{font-size:12px;color:var(--muted)}.intro{margin-bottom:18px;display:flex;justify-content:space-between;gap:12px;align-items:center}.intro p{margin-top:5px}.panel{border:1px solid var(--line);border-radius:12px;background:var(--white);padding:20px;min-width:0}.register,.dashboard{display:grid;grid-template-columns:1fr 1fr;gap:16px}.wide{grid-column:1/-1}.field{display:grid;gap:5px;margin:12px 0}.field label{font-weight:650;font-size:13px}input,select{width:100%;border:1px solid #b9c8bd;border-radius:7px;background:white;color:var(--ink);padding:10px;min-height:43px}button{border:1px solid var(--green);border-radius:8px;background:var(--green);color:white;font-weight:650;padding:10px 14px;min-height:42px}button.secondary{color:var(--green);background:white}.buttonrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.cityline{border-top:1px solid var(--line);padding:12px 0}.cityline:first-child{border:0;padding-top:0}.statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}.stat{min-height:92px;padding:14px}.stat strong{display:block;font-size:clamp(18px,3vw,27px);letter-spacing:-.6px;font-variant-numeric:tabular-nums;margin-top:4px}.summary{padding:12px;background:var(--paper);border-radius:8px;margin:10px 0}.summary p{margin:3px 0}.sub{padding-top:13px;margin-top:13px;border-top:1px solid var(--line)}.sub h3{color:var(--ink);font-size:14px}.notice{color:#903b21;background:#fff4e9;border:1px solid #f0d8c8;padding:12px;border-radius:7px;margin:12px 0}.notice:empty{display:none}.status{margin:10px 0;color:#356b4e;font-size:13px}.status:empty{display:none}.activity{list-style:none;padding:0;margin:0}.activity li{border-top:1px solid var(--line);padding:10px 0;display:grid;gap:2px;font-size:13px}.activity li:first-child{border:0}.availability{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:8px 0}.availability label{font-size:11px;color:var(--muted)}.availability input{padding:6px;font-size:12px;min-width:0}.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:12px 0}.week div{border:1px solid var(--line);border-radius:6px;padding:7px 2px;text-align:center;font-size:12px}.week b{display:block}.list{display:grid;gap:8px}.list div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:5px 0;font-size:13px}.list div:last-child{border:0}.muted{color:var(--muted);font-size:12px}.paygrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.paygrid .summary{margin:0}.paygrid strong{font-size:20px}.alert{color:#a24526}.amountrow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}.scrolltable{overflow-x:auto}.scrolltable table{width:100%;min-width:320px;border-collapse:collapse;font-size:12px}.scrolltable td,.scrolltable th{border-bottom:1px solid var(--line);padding:5px;text-align:center}.scrolltable td:first-child{text-align:left}footer{border-top:1px solid var(--line);padding:20px 5vw;max-width:1180px;margin:auto;color:var(--muted);font-size:12px}[hidden]{display:none!important}@media(max-width:750px){.dashboard,.register{grid-template-columns:1fr}.wide{grid-column:auto}.statgrid{grid-template-columns:1fr 1fr}.panel{padding:16px}header{padding:15px}main{padding:20px 13px}.intro{align-items:flex-start}.intro button{font-size:12px}}
-.section-nav{display:flex;gap:8px;overflow-x:auto;padding:12px 0;margin-bottom:12px}.section-nav button{white-space:nowrap;flex:none}.section-nav button[aria-pressed="true"]{background:var(--green);color:white} section[data-area][hidden]{display:none!important}</style></head><body><header><strong>FlowEarth</strong><small>Life simulation · v0.7</small></header>
+.section-nav{display:flex;gap:8px;overflow-x:auto;padding:12px 0;margin-bottom:12px}.section-nav button{white-space:nowrap;flex:none}.section-nav button[aria-pressed="true"]{background:var(--green);color:white} section[data-area][hidden]{display:none!important}.extension-summary,.extension-market{margin-top:10px}.extension-summary-line{font-size:14px;line-height:1.45;color:var(--ink);margin:5px 0;overflow-wrap:anywhere}.extension-market .extension-summary-line{color:var(--muted)}.extension-form>label{font-size:13px;font-weight:600;display:block;margin-bottom:6px}.extension-form>select{width:100%;margin-bottom:10px}.extension-form[hidden]{display:none}.extension-form .field{margin-top:8px}</style></head><body><header><strong>FlowEarth</strong><small>Life simulation · v0.13</small></header>
 <main><div id="error" class="notice" role="alert"></div><div id="status" class="status" aria-live="polite">Connecting to the world…</div>
 <section id="onboarding" hidden><div class="intro"><div><h1>Start a new life.</h1><p>Register a citizen and choose a hometown.</p></div></div><div class="register"><form id="register" class="panel"><h2>Citizen registration</h2><div class="field"><label for="name">Citizen name</label><input id="name" maxlength="32" minlength="2" placeholder="Choose a fictional name" required></div><div class="field"><label for="city">Hometown</label><select id="city" required></select></div><button type="submit">Enter FlowEarth</button><p style="margin-top:12px">Guest progress is saved on the server and tied to this browser.</p></form><aside class="panel"><h2>Where will you live?</h2><div id="city-list"></div></aside></div></section>
 <section id="game" hidden><div class="intro"><div><h1 id="citizen-name"></h1><p id="citizen-place"></p></div><button class="secondary" id="refresh" type="button">Refresh state</button></div>
 <div class="statgrid"><div class="stat panel"><h3>Cash</h3><strong id="cash"></strong></div><div class="stat panel"><h3>Bank accounts</h3><strong id="bank"></strong></div><div class="stat panel"><h3>Energy</h3><strong id="energy"></strong></div><div class="stat panel"><h3>Reputation</h3><strong id="rep"></strong></div></div>
-<nav class="section-nav" aria-label="Life areas"><button class="secondary" data-view="all" aria-pressed="true">All</button><button class="secondary" data-view="work">Work &amp; school</button><button class="secondary" data-view="money">Finances</button><button class="secondary" data-view="business">Business &amp; market</button><button class="secondary" data-view="home">Home &amp; life</button><button class="secondary" data-view="government">Government &amp; travel</button><button class="secondary" data-view="family">Family &amp; law</button></nav><div class="dashboard">
+<nav class="section-nav" aria-label="Life areas"><button class="secondary" data-view="all" aria-pressed="true">All</button><button class="secondary" data-view="work">Work &amp; school</button><button class="secondary" data-view="money">Finances</button><button class="secondary" data-view="business">Business &amp; market</button><button class="secondary" data-view="home">Home &amp; life</button><button class="secondary" data-view="government">Government &amp; travel</button><button class="secondary" data-view="family">Family &amp; law</button></nav><div class="dashboard" id="game-dashboard">
 <section class="panel" data-area="work"><h2>Employment</h2><div id="current-job" class="summary"><strong id="career-title"></strong><p id="career-pay"></p><p id="career-performance"></p><p id="career-gains"></p></div><div class="field"><label for="job">Job board</label><select id="job"></select><p id="job-info"></p></div><div class="field"><label for="employer">Employer</label><select id="employer"><option value="">City employer</option></select></div><div class="field"><label for="paymethod">Pay delivery</label><select id="paymethod"></select></div><div class="buttonrow"><button data-action="choose-job">Apply for job</button><button class="secondary" data-action="change-pay">Change pay delivery</button><button class="secondary" data-action="resign">Resign</button></div><div class="sub"><h3>Weekly work availability (UTC)</h3><p>Set the maximum hours per weekday (0–8). Changes apply to the next workweek.</p><div class="availability" id="availability"></div><button class="secondary" data-action="set-availability">Save availability</button><div id="week" class="week"></div><p id="schedule-info"></p></div></section>
 <section class="panel" data-area="work"><h2>Employer payroll app</h2><div id="payroll-empty"><p>Choose a job to begin earning wages.</p></div><div id="payroll" hidden><p id="payroll-frequency"></p><p id="payroll-date"></p><p id="accrual-date"></p><div class="paygrid"><div class="summary"><h3>Earned take-home</h3><strong id="earned"></strong></div><div class="summary"><h3>Advance available</h3><strong id="advance"></strong></div><div class="summary"><h3>Already advanced</h3><strong id="advanced"></strong></div><div class="summary"><h3>Paycheck remaining</h3><strong id="remaining"></strong></div></div><p style="margin-top:10px">Up to 40% of earned take-home pay may be advanced. Advances reduce your next paycheck.</p><div class="field"><label for="advanceamount">Advance amount (simulated dollars)</label><input id="advanceamount" type="number" inputmode="decimal" min="0.01" step="0.01" value="10"></div><button data-action="advance-pay">Request advance</button><p id="advance-destination" class="muted" style="margin-top:5px"></p></div><div id="pending" class="sub" hidden><h3>Former employer paychecks</h3><div id="pending-list" class="list"></div></div></section>
 <section class="panel" data-area="work"><h2>Pay statements &amp; benefits</h2><p id="retirement-info"></p><div id="benefit-controls" hidden><p id="deduction-info"></p><div class="field"><label for="retirement-rate">Employee retirement contribution</label><select id="retirement-rate"><option value="0">0% (not enrolled)</option><option value="2">2% of gross</option><option value="4">4% of gross</option><option value="6">6% of gross</option></select></div><div class="field"><label for="health-plan">Health plan ($2 per paid day)</label><select id="health-plan"><option value="no">No enrollment</option><option value="yes">Enrolled</option></select></div><p>Employer matches retirement contributions up to 3% of gross wages.</p><button data-action="set-benefits">Save benefit elections</button></div><div class="sub"><h3>Recent pay statements</h3><div id="paystubs" class="list"></div></div></section>
@@ -27,7 +27,7 @@ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
 <section class="panel" data-area="family"><h2>Family &amp; legal life</h2><p id="family-info"></p><div class="field"><label for="person">Local citizen</label><select id="person"></select></div><button data-action="propose-marriage">Propose marriage</button><div class="sub"><h3>Pending marriage proposals</h3><div id="marriage-list" class="list"></div><div class="field"><label for="marriage-request">Incoming proposal</label><select id="marriage-request"></select></div><div class="buttonrow"><button class="secondary" data-action="accept-marriage">Accept</button><button class="secondary" data-action="decline-marriage">Decline</button><button class="secondary" data-action="divorce">End marriage</button></div></div><div class="sub"><h3>Will</h3><p id="will-info"></p><div class="field"><label for="will-percent">Share for selected citizen (%)</label><input id="will-percent" type="number" min="1" max="100" value="100"></div><div class="buttonrow"><button class="secondary" data-action="set-will">Register will</button><button class="secondary" data-action="revoke-will">Revoke will</button></div></div><div class="sub"><h3>Civil claims</h3><div class="field"><label for="claim-kind">Claim type against selected citizen</label><select id="claim-kind"><option value="debt">Debt</option><option value="contract">Contract</option><option value="property">Property</option></select></div><div class="field"><label for="claim-amount">Claimed amount ($), $5 filing fee</label><input id="claim-amount" inputmode="decimal"></div><button class="secondary" data-action="file-claim">File civil claim</button><div id="claim-list" class="list"></div><div class="field"><label for="claim">Open case</label><select id="claim"></select></div><div class="buttonrow"><button class="secondary" data-action="settle-claim">Voluntarily settle</button><button class="secondary" data-action="contest-claim">Contest claim</button><button class="secondary" data-action="withdraw-claim">Withdraw claim</button></div></div></section>
 <section class="panel" data-area="home"><h2>Personal stats &amp; life journal</h2><div id="stats" class="list"></div><div class="sub"><h3>Daily life</h3><p id="rest-info"></p><button class="secondary" data-action="rest" style="margin-top:10px">Rest at home</button></div><div class="sub"><h3>Recent activity</h3><ul id="activity" class="activity"></ul></div></section>
 </div></section></main>
-<footer>Powered by FlowEngine · All payroll, banking, education and money are fictional. City employer budgets and company funds are shared; bank institutions and trade are still being developed.</footer>
+<footer>Powered by FlowEngine · All payroll, banking, education and money are fictional. City-local institutions share a finite simulated economy. Cross-city institutions and trade are still being developed.</footer>
 <script nonce="${nonce}">
 'use strict';
 const byId=id=>document.getElementById(id);
@@ -35,12 +35,127 @@ const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).
 const date=n=>n?new Date(n).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
 const dayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 let world={},citizen=null,busy=false,offset=0,marketData=null;
+// Extension panels share the normal authenticated API, no separate session or
+// raw HTML insertion. Each domain describes bounded controls; server parsers
+// are authoritative and may reject a displayed action.
+let extensionPanels=[],activeView='all',extensionId=0;
+function pathAt(obj,path){for(const k of String(path||'').split('.').filter(Boolean)){if(!obj||!Object.hasOwn(obj,k))return undefined;obj=obj[k];}return obj;}
+function extensionSource(layer,source){
+ if(!source)return undefined;
+ const [root,...path]=source.split('.');
+ if(root==='world')return pathAt({state:citizen,market:marketData,catalog:world},path.join('.'));
+ if(root==='citizen')return pathAt(citizen,path.join('.'));
+ return pathAt(root==='state'?citizen?.extensions?.[layer]:root==='market'?marketData?.extensions?.[layer]:null,path.join('.'));
+}
+function extensionLineList(container,items){
+ container.replaceChildren();
+ for(const item of Array.isArray(items)?items:[]){
+  if(typeof item!=='string')continue;
+  const p=document.createElement('p');p.className='extension-summary-line';p.textContent=item;container.append(p);
+ }
+}
+function refreshExtensionOptions(record,initial=false){
+ for(const entry of record.inputs){
+  const {field,input}=entry;if(field.type!=='select')continue;
+  const previous=input.value;
+  const from=field.source?extensionSource(record.layer,field.source):field.options;
+  const choices=Array.isArray(from)?from:[];
+  input.replaceChildren();input.flowOptionTypes=new Map();
+  option(input,'',field.placeholder||'Choose…');
+  for(const choice of choices.slice(0,150)){
+   const value=['string','number','boolean'].includes(typeof choice)?choice:pathAt(choice,field.valueKey||'value')??choice?.id??choice?.handle;
+   const label=['string','number','boolean'].includes(typeof choice)?choice:pathAt(choice,field.labelKey||'label')??choice?.name??choice?.title??value;
+   if(!['string','number','boolean'].includes(typeof value))continue;
+   input.flowOptionTypes.set(String(value),typeof value);option(input,String(value),String(label));
+  }
+  const selected=initial?String(field.default??''):previous;
+  if(Array.from(input.options).some(o=>o.value===selected))input.value=selected;
+  // Automatically select a single valid option only, otherwise require explicit choice.
+  else if(input.options.length===2)input.value=input.options[1].value;
+ }
+}
+function renderExtensionFields(record){
+ record.fields.replaceChildren();record.inputs=[];
+ const command=record.section.actions.find(a=>a.action===record.action.value);
+ if(!command){record.form.hidden=true;return;}
+ record.form.hidden=false;record.submit.textContent=command.label;
+ if(command.description){const hint=document.createElement('p');hint.textContent=command.description;record.fields.append(hint);}
+ for(const field of command.fields??[]){
+  const wrapper=document.createElement('div');wrapper.className='field';
+  const label=document.createElement('label'),input=document.createElement(field.type==='select'?'select':'input');
+  input.id='extension-field-'+(++extensionId);label.htmlFor=input.id;label.textContent=field.label;
+  input.required=field.required!==false;input.name=field.key;
+  if(field.type==='number'||field.type==='money'){
+   input.type='number';input.step=field.type==='money'?'0.01':'1';
+   if(field.min!==undefined)input.min=String(field.min);
+   if(field.max!==undefined)input.max=String(field.max);
+  }else if(field.type!=='select'){input.type='text';input.maxLength=field.maxLength??500;}
+  if(field.placeholder)input.placeholder=field.placeholder;
+  if(field.default!==undefined)input.value=String(field.default);
+  wrapper.append(label,input);record.fields.append(wrapper);record.inputs.push({field,input});
+ }
+ refreshExtensionOptions(record,true);
+}
+function buildExtensionPanels(){
+ const dashboard=byId('game-dashboard');if(!dashboard)return;
+ for(const group of world.extensions??[])for(const section of group.sections??[]){
+  const panel=document.createElement('section');panel.className='panel extension-panel';panel.dataset.area=section.area||'home';panel.hidden=activeView!=='all'&&panel.dataset.area!==activeView;
+  const h=document.createElement('h2');h.textContent=section.title;
+  const description=document.createElement('p');description.textContent=section.description||'';
+  const summary=document.createElement('div');summary.className='extension-summary';
+  const market=document.createElement('div');market.className='extension-market';
+  panel.append(h,description,summary,market);
+  const form=document.createElement('form');form.className='sub extension-form';
+  const action=document.createElement('select'),label=document.createElement('label');action.id='extension-command-'+(++extensionId);label.htmlFor=action.id;label.textContent='Choose an action';
+  for(const cmd of section.actions??[])option(action,cmd.action,cmd.label);
+  const fields=document.createElement('div'),submit=document.createElement('button');submit.type='submit';
+  form.append(label,action,fields,submit);
+  if(section.actions?.length)panel.append(form);
+  const record={layer:group.key,section,panel,summary,market,form,action,fields,submit,inputs:[]};
+  action.addEventListener('change',()=>renderExtensionFields(record));
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();if(busy||!citizen)return;
+   const command=section.actions.find(a=>a.action===action.value);if(!command)return;
+   const payload={action:command.action};
+   for(const {field,input} of record.inputs){
+    const value=input.value.trim();
+    if(!value&&field.required===false)continue;
+    if(!value){setStatus('','Complete '+field.label+'.');return;}
+    if(field.type==='money'||field.type==='number'){
+     const n=Number(value),amount=field.type==='money'?Math.round(n*100):n;
+     if(!Number.isSafeInteger(amount)||!Number.isFinite(n)||field.min!==undefined&&n<field.min||field.max!==undefined&&n>field.max){setStatus('','Enter a valid '+field.label+'.');return;}
+     payload[field.key]=amount;
+    }else if(field.type==='select'&&(field.valueType==='number'||input.flowOptionTypes?.get(value)==='number')){
+     const n=Number(value);if(!Number.isSafeInteger(n)){setStatus('','Choose a valid option.');return;}payload[field.key]=n;
+    }else if(field.type==='select'&&(field.valueType==='boolean'||input.flowOptionTypes?.get(value)==='boolean'))payload[field.key]=value==='true';
+    else payload[field.key]=value;
+   }
+   if(command.confirm&&!confirm(command.confirm))return;
+   lock(true);setStatus('Updating…');
+   try{show((await api('/api/action','POST',payload)).citizen);await loadMarket();setStatus('Progress saved.');}
+   catch(e){setStatus('',e.message);}
+   finally{lock(false);}
+  });
+  dashboard.append(panel);extensionPanels.push(record);renderExtensionFields(record);
+ }
+}
+function refreshExtensions(){
+ for(const record of extensionPanels){
+  const state=citizen?.extensions?.[record.layer],market=marketData?.extensions?.[record.layer];
+  extensionLineList(record.summary,pathAt(state,record.section.summaryKey||'summary'));
+  extensionLineList(record.market,record.section.marketSummaryKey?pathAt(market,record.section.marketSummaryKey):[]);
+  refreshExtensionOptions(record);
+ }
+}
+
 function line(parent,label,value){const div=document.createElement('div'),a=document.createElement('span'),b=document.createElement('strong');a.textContent=label;b.textContent=value;div.append(a,b);parent.append(div);}
 function option(select,value,label){const opt=document.createElement('option');opt.value=value;opt.textContent=label;select.append(opt);}
 function setStatus(message,error=''){byId('status').textContent=message;byId('error').textContent=error;}
 function lock(value){busy=value;document.querySelectorAll('button').forEach(b=>b.disabled=value);if(!value&&citizen){const e=citizen.employment;for(const action of ['change-pay','resign','advance-pay','train','study','raise','promotion'])document.querySelector('[data-action="'+action+'"]').disabled=!e;document.querySelector('[data-action="approve-schedule"]').disabled=!e?.manager||e.manager.approved;for(const action of ['deposit','withdraw'])document.querySelector('[data-action="'+action+'"]').disabled=!Object.keys(citizen.accounts).length;document.querySelector('[data-action="college-study"]').disabled=!citizen.collegeProgram;document.querySelector('[data-action="cash-check"]').disabled=!citizen.checks.balance;document.querySelector('[data-action="withdraw-card"]').disabled=!citizen.payCard;}}
 async function api(path,method='GET',data){
- const response=await fetch(path,{method,headers:method==='POST'?{'Content-Type':'application/json'}:{},body:data===undefined?undefined:JSON.stringify(data),credentials:'same-origin'});
+ const payloadData=path==='/api/action'&&method==='POST'&&typeof crypto!=='undefined'&&crypto.randomUUID?{...data,requestId:crypto.randomUUID()}:data;
+ const init={method,headers:method==='POST'?{'Content-Type':'application/json'}:{},body:payloadData===undefined?undefined:JSON.stringify(payloadData),credentials:'same-origin'};
+ let response;try{response=await fetch(path,init);}catch(error){if(!payloadData?.requestId)throw error;response=await fetch(path,init);}
  const payload=await response.json();if(!response.ok){if(payload.citizen)show(payload.citizen);throw new Error(payload.error||'Request failed.');}return payload;
 }
 function employerOptions(){
@@ -86,7 +201,7 @@ function showLife(state){
  byId('residency-info').textContent='Citizenship: '+(l.citizenship||place.country)+' · Resident since '+date(l.residenceSince)+(permit?' · Application to '+world.cities.find(c=>c.id===permit.destination)?.name+' · '+(permit.readyAt<=state.serverNow?'Processing complete; eligible to relocate':'Processing until '+date(permit.readyAt)):'');
  fillSelect('destination',world.cities.filter(c=>c.id!==state.cityId).map(c=>[c.id,[c.name,c.state,c.country,c.region].join(' · ')]));
  if(permit)byId('destination').value=permit.destination;
- byId('home-info').textContent=l.home?l.home.name+' · '+money(l.home.rent)+'/month · Next rent '+date(l.home.nextRentAt)+' · Arrears '+money(l.arrears):'No rental lease · Arrears '+money(l.arrears);
+ byId('home-info').textContent=l.home?l.home.name+' · '+money(l.home.rent)+'/month · Next rent '+date(l.home.nextRentAt)+' · Arrears '+money(l.arrears):(state.extensions?.propertyWorld?.properties?.some(p=>p.residential)?'Owned residence registered · See real estate panel':'No rental lease')+' · Arrears '+money(l.arrears);
  byId('needs-info').textContent='Hunger: '+l.hunger+'/100 · Hygiene: '+l.hygiene+'/100';
  byId('health-info').textContent='Wellness: '+(l.health??100)+'/100 · '+((state.healthCoverageUntil??0)>=state.serverNow?'Covered clinic visit: $20 copay':'Uninsured clinic visit: $60');
  const u=l.unemployment;byId('unemployment-info').textContent=u?.active?money(u.weekly)+' weekly · '+u.remaining+' payments left · Next '+date(u.nextDue):state.lastTermination?'Last employment ended: '+state.lastTermination.reason+' · No active claim':'No active claim.';
@@ -99,7 +214,7 @@ function showLife(state){
  for(const b of l.bonds)line(bonds,money(b.principal)+' principal · Matures '+date(b.maturesAt),money(b.returnAmount));
  fillSelect('bond-select',l.bonds.map(b=>[b.id,money(b.principal)+' · '+date(b.maturesAt)]));
  byId('family-info').textContent=l.spouse?'Married to '+l.spouse.name:'Unmarried';
- byId('will-info').textContent=l.will?l.will.percent+'% designated for '+l.will.beneficiary.name+' · Estate execution pending future lifecycle system.':'No registered will.';
+ byId('will-info').textContent=l.will?l.will.percent+'% designated for '+l.will.beneficiary.name+' · Eligible voluntary legacy cash allocation is available in Family & law.':'No registered will.';
  const requests=byId('marriage-list');requests.replaceChildren();
  for(const r of l.marriageRequests)line(requests,r.incoming?'Proposal from '+r.from.name:'Proposal to '+r.to.name,'Pending');
  fillSelect('marriage-request',l.marriageRequests.filter(r=>r.incoming).map(r=>[r.id,r.from.name]));
@@ -134,6 +249,7 @@ async function loadMarket(){
  const employers=byId('employer-market'),businesses=byId('business-market');employers.replaceChildren();businesses.replaceChildren();
  for(const e of market.employers)line(employers,e.name+' · '+Math.max(0,e.capacity-e.employees)+' openings',money(e.budget));
  for(const b of market.businesses)line(businesses,b.name,world.jobs.find(j=>j.id===b.industry).name+' · '+Math.max(0,b.positions-b.employees)+' openings');
+ refreshExtensions();
 }
 function show(state){
  citizen=state;byId('onboarding').hidden=!!state;byId('game').hidden=!state;if(!state)return;offset=state.serverNow-Date.now();
@@ -176,10 +292,10 @@ function show(state){
  const stats=byId('stats');stats.replaceChildren();for(const [k,v] of Object.entries(state.stats))line(stats,world.stats[k]||k,String(v));if(!Object.keys(state.stats).length){const p=document.createElement('p');p.textContent='Your job-related stats develop each employment day.';stats.append(p);}
  byId('rest-info').textContent=money(city.rest)+' · Restore up to 50% energy.';
  const activity=byId('activity');activity.replaceChildren();for(const event of state.activity){const li=document.createElement('li'),text=document.createElement('span'),time=document.createElement('small');text.textContent=event.text;time.textContent=date(event.at);li.append(text,time);activity.append(li);}
- showBusinesses(state);showLife(state);if(!busy)lock(false);
+ showBusinesses(state);showLife(state);refreshExtensions();if(!busy)lock(false);
 }
 async function initialize(){
- try{world=await api('/api/world');for(const c of world.cities){option(byId('city'),c.id,c.name+', '+c.state);const row=document.createElement('div');row.className='cityline';const title=document.createElement('strong'),p=document.createElement('p');title.textContent=c.name+', '+c.state;p.textContent=c.description+' · '+c.wageIndex+'% wage index · '+c.taxPercent+'% tax';row.append(title,p);byId('city-list').append(row);}
+ try{world=await api('/api/world');buildExtensionPanels();for(const c of world.cities){option(byId('city'),c.id,c.name+', '+c.state);const row=document.createElement('div');row.className='cityline';const title=document.createElement('strong'),p=document.createElement('p');title.textContent=c.name+', '+c.state;p.textContent=c.description+' · '+c.wageIndex+'% wage index · '+c.taxPercent+'% tax';row.append(title,p);byId('city-list').append(row);}
  for(const job of world.jobs){option(byId('job'),job.id,job.name);option(byId('industry'),job.id,job.name);}for(const p of world.college)option(byId('program'),p.id,p.name);for(const p of world.bankProducts)option(byId('product'),p.id,p.bank+' — '+p.name);
  for(let i=0;i<7;i++){const label=document.createElement('label'),input=document.createElement('input');label.textContent=dayNames[i];input.id='avail'+i;input.type='number';input.min=0;input.max=8;input.step=1;label.append(input);byId('availability').append(label);}
  show((await api('/api/citizen')).citizen);if(citizen)await loadMarket();setStatus('');}catch(e){setStatus('','Unable to connect. Refresh to try again.');}
@@ -188,7 +304,7 @@ byId('register').addEventListener('submit',async event=>{event.preventDefault();
 byId('owned-business').addEventListener('change',updateBusinessStaff);byId('shop-business').addEventListener('change',shopInfo);byId('ballot').addEventListener('change',candidateOptions);byId('job').addEventListener('change',jobInfo);byId('program').addEventListener('change',programInfo);byId('product').addEventListener('change',productInfo);
 byId('refresh').addEventListener('click',async()=>{if(busy)return;lock(true);try{show((await api('/api/citizen')).citizen);await loadMarket();setStatus('State refreshed.');}catch(e){setStatus('',e.message);}finally{lock(false);}});
 byId('refresh-market').addEventListener('click',async()=>{try{await loadMarket();}catch(e){setStatus('',e.message);}});
-for(const tab of document.querySelectorAll('[data-view]'))tab.addEventListener('click',()=>{for(const button of document.querySelectorAll('[data-view]'))button.setAttribute('aria-pressed',String(button===tab));for(const panel of document.querySelectorAll('[data-area]'))panel.hidden=tab.dataset.view!=='all'&&panel.dataset.area!==tab.dataset.view;});
+for(const tab of document.querySelectorAll('[data-view]'))tab.addEventListener('click',()=>{activeView=tab.dataset.view;for(const button of document.querySelectorAll('[data-view]'))button.setAttribute('aria-pressed',String(button===tab));for(const panel of document.querySelectorAll('[data-area]'))panel.hidden=tab.dataset.view!=='all'&&panel.dataset.area!==tab.dataset.view;});
 for(const button of document.querySelectorAll('[data-action]'))button.addEventListener('click',async()=>{if(busy||!citizen)return;const action=button.dataset.action,payload={action};
  if(['deposit','withdraw','advance-pay','withdraw-card'].includes(action)){const value=byId(action==='advance-pay'?'advanceamount':'amount').value;if(!/^\\d+(?:\\.\\d{1,2})?$/.test(value)){setStatus('','Enter a positive amount with up to two decimal places.');return;}payload.amount=Math.round(Number(value)*100);if(!Number.isSafeInteger(payload.amount)||payload.amount<=0){setStatus('','Enter a positive amount.');return;}}
  if(['found-business','business-contribute','business-draw'].includes(action)){

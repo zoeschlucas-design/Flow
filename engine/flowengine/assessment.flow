@@ -1,0 +1,23 @@
+# Integer cents rate assessment, expressed in basis points (10000 = 100%).
+# Binary chunks avoid floating point and unbounded per-cent iteration.
+Ask "" and save the answer as principal as whole number
+Ask "" and save the answer as basis points as whole number
+Set status to "ok"
+Set assessed cents to 0
+If principal is below 0 or principal is greater than 100000000000 or basis points is below 0 or basis points is greater than 10000
+    Set status to "invalid"
+Otherwise
+    Set remaining to principal multiplied by basis points
+    While remaining is at least 10000
+        Set chunk to 10000
+        Set units to 1
+        While chunk multiplied by 2 is at most remaining
+            Set chunk to chunk multiplied by 2
+            Set units to units multiplied by 2
+        End while
+        Decrease remaining by chunk
+        Increase assessed cents by units
+    End while
+End if
+Say status
+Say assessed cents

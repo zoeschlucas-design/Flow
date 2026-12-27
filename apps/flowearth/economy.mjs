@@ -1,3 +1,4 @@
+import {extensions} from './extensions.mjs';
 import {initFinance,settleFinance,nextFinanceDue,financePublic,isFinanceAction,financeAction,LENDERS} from './finance.mjs';
 import {initLife,ensurePerson,settleLife,nextLifeDue,taxAt,businessMarket,localMarket,lifePublic,isLifeAction,lifeAction,pendingMove} from './life.mjs';
 // City-local canonical ledger and citizen state. All methods which mutate
@@ -42,15 +43,26 @@ export class CityEconomy{
   this.exec('CREATE TABLE IF NOT EXISTS businesses (id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE UNIQUE, industry TEXT NOT NULL, founded INTEGER NOT NULL, positions INTEGER NOT NULL DEFAULT 0 CHECK(positions BETWEEN 0 AND 20))');
   this.exec('CREATE INDEX IF NOT EXISTS businesses_owner ON businesses(owner)');
   this.exec('CREATE TABLE IF NOT EXISTS roster_approvals (manager TEXT NOT NULL,at INTEGER NOT NULL,week_start INTEGER NOT NULL,employer TEXT NOT NULL,staff TEXT NOT NULL,PRIMARY KEY(manager,week_start))');
+  this.exec('CREATE TABLE IF NOT EXISTS command_receipts (citizen TEXT NOT NULL,request TEXT NOT NULL,command TEXT NOT NULL,status INTEGER NOT NULL,error TEXT,created INTEGER NOT NULL,PRIMARY KEY(citizen,request))');
+  this.exec('CREATE INDEX IF NOT EXISTS receipts_created ON command_receipts(citizen,created)');
   initLife(this);
-  if(this.one('SELECT id FROM accounts WHERE id=?',RESERVE)){initFinance(this,now);return;}
+  if(this.one('SELECT id FROM accounts WHERE id=?',RESERVE)){initFinance(this,now);for(const extension of extensions)extension.init(this,now);return;}
   // Explicit finite genesis issuance for this fictional city; no automatic minting.
   this.exec('INSERT INTO accounts VALUES (?,?)',RESERVE,MAX_BALANCE);
   this.exec('INSERT INTO journal(at,debit,credit,amount,reason) VALUES (?,?,?,?,?)',now,'genesis',RESERVE,MAX_BALANCE,'initial city reserve issuance');
   for(const key of [TREASURY,SCHOOL,SERVICES])this.account(key);
   for(const job of JOBS)this.transfer(RESERVE,employer(job.id),EMPLOYER_CAPITAL,now,'initial employer working capital');
   initFinance(this,now);
+  for(const extension of extensions)extension.init(this,now);
  }
+ assess(amount,bps){
+  if(!int(amount)||!int(bps,0,10000))throw new TypeError('Invalid assessment parameters');
+  const [status,out]=runFlow(this.modules.assessment,[amount,bps]).trimEnd().split('\n');
+  const assessed=Number(out);
+  if(status!=='ok'||!int(assessed)||assessed!==Math.floor(amount*bps/10000))throw new Error('FlowEngine assessment invariant failed');
+  return assessed;
+ }
+ extensionMoveBlock(id,c,now=Date.now()){for(const extension of extensions){const block=extension.moveBlock(this,id,c,now);if(block)return block;}return null;}
  account(id){this.exec('INSERT OR IGNORE INTO accounts(id,balance) VALUES (?,0)',id);}
  balance(id){return this.one('SELECT balance FROM accounts WHERE id=?',id)?.balance??0;}
  canTransfer(from,to,amount){return int(amount)&&this.balance(from)>=amount&&this.balance(to)+amount<=MAX_BALANCE;}
@@ -67,7 +79,7 @@ export class CityEconomy{
  load(id){const row=this.one('SELECT state FROM citizens WHERE id=?',id);return row?JSON.parse(row.state):null;}
  save(id,c,now){
   if(this.balance(wallet(id))!==totalLiquid(c)||this.balance(escrow(id))!==totalEscrow(c)||this.balance(retirement(id))!==(c.retirement??0))throw new Error('Citizen ledger reconciliation failed');
-  const due=[nextAlarm(c,now),nextLifeDue(c),nextFinanceDue(c)].filter(x=>x!==null);
+  const due=[nextAlarm(c,now),nextLifeDue(c),nextFinanceDue(c),...extensions.map(extension=>extension.nextDue(c))].filter(x=>Number.isFinite(x));
   this.exec('INSERT INTO citizens(id,job,employer,due,state) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET job=excluded.job,employer=excluded.employer,due=excluded.due,state=excluded.state',id,c.jobId,c.employerId??null,due.length?Math.max(now+1000,Math.min(...due)):null,JSON.stringify(c));
  }
  import(id,original,now){
@@ -90,7 +102,8 @@ export class CityEconomy{
     accrue:(job,e,at)=>{this.transfer(payer(job),escrow(id),e.net,at,'wages reserved');this.transfer(payer(job),TREASURY,e.tax,at,'payroll withholding');this.transfer(payer(job),retirement(id),e.employeeRetirement??0,at,'employee retirement contribution');this.transfer(payer(job),retirement(id),e.employerMatch??0,at,'employer retirement match');this.transfer(payer(job),'insurance-provider',e.healthPremium??0,at,'health insurance premium');},
     payday:(amount,at,reason)=>this.transfer(escrow(id),wallet(id),amount,at,reason)
   };
-  const updated=settleFinance(this,id,settleLife(this,id,settleEmployment(this.modules,c,now,account),now),now);
+  let updated=settleFinance(this,id,settleLife(this,id,settleEmployment(this.modules,c,now,account),now),now);
+  for(const extension of extensions)updated=extension.settle(this,id,updated,now);
   if(updated!==c)this.save(id,updated,now);
   return updated;
  }
@@ -116,11 +129,13 @@ export class CityEconomy{
  }
  public(c,id,now){
   const result=publicCitizen(c,now);
+  // Never expose internal extension state or raw cross-citizen identifiers.
+  for(const extension of extensions)delete result[extension.key];
   if(result.employment?.manager){const manager=result.employment.manager;manager.roster=this.roster(c.jobId,c.employerId,manager.deadline,id);manager.actualEmployees=manager.roster.length;manager.previewRosterLimit=50;}
-  return {...result,employerName:c.employerId?this.one('SELECT name FROM businesses WHERE id=?',c.employerId)?.name:null,businesses:this.businessList(id),life:lifePublic(this,id,c,now),finance:financePublic(c)};
+  return {...result,employerName:c.employerId?this.one('SELECT name FROM businesses WHERE id=?',c.employerId)?.name:null,businesses:this.businessList(id),life:lifePublic(this,id,c,now),finance:financePublic(c),extensions:Object.fromEntries(extensions.map(extension=>[extension.key,extension.public(this,id,c,now)]))};
  }
  market(cityId=null,now=Date.now()){
-  return {...localMarket(this,now),lenders:LENDERS.map(b=>({...b,capital:this.balance('bank-provider:'+b.id)})),taxPercent:taxAt(this,CITIES.find(c=>c.id===cityId)?.taxPercent??15,now),treasury:this.balance(TREASURY),citizens:this.one('SELECT COUNT(*) AS n FROM citizens').n,
+  return {...localMarket(this,now),extensions:Object.fromEntries(extensions.map(extension=>[extension.key,extension.market(this,cityId,now)])),lenders:LENDERS.map(b=>({...b,capital:this.balance('bank-provider:'+b.id)})),taxPercent:taxAt(this,CITIES.find(c=>c.id===cityId)?.taxPercent??15,now),treasury:this.balance(TREASURY),citizens:this.one('SELECT COUNT(*) AS n FROM citizens').n,
    employers:JOBS.map(j=>({industry:j.id,name:j.name,budget:this.balance(employer(j.id)),employees:this.count(j.id),capacity:EMPLOYER_CAPACITY})),
    businesses:this.rows('SELECT id,name,industry,founded,positions FROM businesses ORDER BY founded DESC LIMIT 50').map(b=>businessMarket(this,{...b,employees:this.employees(b.id)}))};
  }
@@ -168,12 +183,29 @@ export class CityEconomy{
   result.activity=[{at:now,kind:a.action,text:a.action==='found-business'?'Registered '+a.name+' with $'+(a.amount/100).toFixed(2)+' of founder capital.':a.action==='business-contribute'?'Contributed capital to your company.':a.action==='business-hiring'?'Updated available positions.':a.action==='business-close'?'Dissolved the company and returned its remaining capital.':a.action==='business-terminate'?'Ended an employee’s employment; final wages remain reserved.':'Drew available company funds.'},...result.activity].slice(0,12);
   this.save(id,result,now);return {status:200,citizen:this.public(result,id,now)};
  }
+ execute(id,c,a,now,newId,requestId=null){
+  if(!requestId)return this.action(id,c,a,now,newId);
+  const command=JSON.stringify(a);
+  const receipt=this.one('SELECT command,status,error FROM command_receipts WHERE citizen=? AND request=?',id,requestId);
+  if(receipt){
+   if(receipt.command!==command)return {status:409,error:'This request identifier was already used for another command.',citizen:this.public(c,id,now)};
+   return {status:receipt.status,...(receipt.error?{error:receipt.error}:{}),citizen:this.public(this.load(id)??c,id,now),replayed:true};
+  }
+  const result=this.action(id,c,a,now,newId);
+  // A throttled command has not run and is safe to retry once the limit ends.
+  if(result.status!==429){
+   this.exec('INSERT INTO command_receipts(citizen,request,command,status,error,created) VALUES (?,?,?,?,?,?)',id,requestId,command,result.status,result.error??null,now);
+   this.exec('DELETE FROM command_receipts WHERE citizen=? AND request NOT IN (SELECT request FROM command_receipts WHERE citizen=? ORDER BY created DESC,request DESC LIMIT 128)',id,id);
+  }
+  return result;
+ }
  action(id,c,a,now,newId){
   if(pendingMove(this,id))return {status:409,error:'Relocation in progress; this citizen is temporarily frozen.'};
   if(now-c.lastActionAt<1000)return {status:429,error:'Wait a moment before your next action.',citizen:this.public(c,id,now)};
   if(businessActions.has(a.action))return this.businessAction(id,c,a,now,newId);
   if(isLifeAction(a))return lifeAction(this,id,c,a,now,newId);
   if(isFinanceAction(a))return financeAction(this,id,c,a,now,newId);
+  for(const extension of extensions)if(extension.has(a))return extension.action(this,id,c,a,now,newId);
   const reject=error=>({status:409,error,citizen:this.public(c,id,now)});
   let hiring=null;
   if(a.action==='choose-job'){

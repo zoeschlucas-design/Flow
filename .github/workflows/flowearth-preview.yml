@@ -1,4 +1,4 @@
-name: FlowEarth payroll benefits and staff preview
+name: FlowEarth six-system world expansion preview
 on:
   push:
     branches: [feat/cloudflare-sdk]
@@ -24,7 +24,7 @@ jobs:
       - name: Compile reusable FlowEngine modules
         run: node apps/flowearth/build.mjs
       - name: Test the genuine Flow engine
-        run: node --test apps/flowearth/test.mjs
+        run: node --test apps/flowearth/test.mjs apps/flowearth/*.test.mjs
       - name: Install pinned Cloudflare CLI without deployment credentials
         working-directory: apps/flowearth
         run: npm install --no-save --package-lock=false --no-audit --no-fund wrangler@4.165.0
@@ -71,13 +71,13 @@ jobs:
               return data
           name = "flowearth-preview"
           # Guard against overwriting an unrelated or newer deployment.
-          # This update is explicitly based on our verified residency and finance preview.
+          # This update is explicitly based on our verified payroll benefits preview.
           result = get("/workers/scripts/" + name + "/deployments").get("result") or {}
           deployments = result.get("deployments")
           if not isinstance(deployments, list) or not deployments:
               raise SystemExit("Existing preview deployment not found")
           versions = deployments[0].get("versions") or []
-          expected = "00a730e9-8107-4d0c-9e04-e710afbc14cf"
+          expected = "69769af0-bacc-420a-a814-71b6b3879cba"
           if len(versions) != 1 or versions[0].get("version_id") != expected or versions[0].get("percentage") != 100:
               raise SystemExit("Preview version changed; refusing to overwrite")
           subdomain = (get("/workers/subdomain").get("result") or {}).get("subdomain")

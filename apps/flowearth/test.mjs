@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createCitizen, parseAction, transition, settleEmployment, normalizeCitizen, publicCitizen, nextAlarm, CITIES, JOBS, COLLEGE, BANK_PRODUCTS, DAY } from './game.mjs';
 import { makeSchedule, dayEarnings, weeklyHours, initialCareer, jobById } from './jobs.mjs';
 import { renderPage } from './ui.mjs';
-const modules=Object.fromEntries(['work','rest','bank','raise','promotion','learning','pay','stat','benefits'].map(name=>[name,new WebAssembly.Module(readFileSync(new URL('./build/'+name+'.wasm',import.meta.url)))]));
+const modules=Object.fromEntries(['work','rest','bank','raise','promotion','learning','pay','stat','benefits','assessment'].map(name=>[name,new WebAssembly.Module(readFileSync(new URL('./build/'+name+'.wasm',import.meta.url)))]));
 const start=1700000000000;
 const citizen=()=>createCitizen('Test Citizen','brookfield',start);
 const act=(c,action,extra={},day=0)=>transition(modules,c,{action,...extra},start+day*DAY);
@@ -429,4 +429,29 @@ test('management approval stores a snapshot of the real coworkers in the same em
  const approved=txn(()=>e.action(alice,manager,{action:'approve-schedule'},start+2000,crypto.randomUUID()));
  assert.equal(approved.status,200);assert.equal(approved.citizen.employment.manager.approved,true);
  const row=e.one('SELECT staff FROM roster_approvals WHERE manager=?',alice);assert.equal(JSON.parse(row.staff).length,1);
+});
+
+
+test('compiled assessment handles bounded rates, rounding, and very large balances',()=>{
+ const {economy:e}=cityStore();
+ for(const [amount,bps] of [[0,0],[1,9999],[25001,375],[12345678901,4321],[100000000000,10000]])assert.equal(e.assess(amount,bps),Math.floor(amount*bps/10000));
+ for(const [a,b] of [[-1,2],[1,10001],[100000000001,10],[0.5,10]])assert.throws(()=>e.assess(a,b),TypeError);
+});
+test('extension initialization is idempotent and prior snapshots receive only safe public views',()=>{
+ const {economy:e,txn}=cityStore();const capital=e.balance('opening-reserve'),count=e.one('SELECT COUNT(*) AS n FROM journal').n;
+ txn(()=>e.init(start+DAY));assert.equal(e.balance('opening-reserve'),capital);assert.equal(e.one('SELECT COUNT(*) AS n FROM journal').n,count);
+ txn(()=>e.import(alice,citizen(),start));const view=e.public(e.load(alice),alice,start);const market=e.market('brookfield',start);
+ assert.deepEqual(Object.keys(view.extensions).sort(),['justiceFamily','marketsGovernance','propertyWorld']);
+ for(const key of Object.keys(view.extensions)){assert.equal(view[key],undefined);assert.ok(market.extensions[key]);}
+ assert.equal(e.extensionMoveBlock(alice,e.load(alice),start),null);
+ assert.equal(totalInCity(e),100000000000);
+});
+test('replayed request cannot double-spend; reuse for a different command is rejected',()=>{
+ const {economy:e,txn}=cityStore();txn(()=>e.import(alice,citizen(),start));
+ const a=parseBusinessAction({action:'found-business',name:'Atlas Supplies',industry:'retail',amount:10000}),request=crypto.randomUUID();
+ const initial=txn(()=>e.execute(alice,e.load(alice),a,start+1000,businessId,request));assert.equal(initial.status,200);
+ const journal=e.one('SELECT COUNT(*) AS n FROM journal').n;
+ const replay=txn(()=>e.execute(alice,e.load(alice),a,start+5000,crypto.randomUUID(),request));assert.equal(replay.status,200);assert.equal(replay.replayed,true);assert.equal(replay.citizen.cash,15000);assert.equal(replay.citizen.businesses.length,1);
+ const conflict=txn(()=>e.execute(alice,e.load(alice),{...a,name:'Different Company'},start+6000,crypto.randomUUID(),request));assert.equal(conflict.status,409);
+ assert.equal(e.one('SELECT COUNT(*) AS n FROM journal').n,journal);assert.equal(totalInCity(e),100000000000);
 });
