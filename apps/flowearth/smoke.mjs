@@ -12,13 +12,16 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.2.0'};
 let health;
-for(let i=0;i<15;i++){
- try{health=await req('/health');if(health.ok)break;}catch{}
+for(let i=0;i<30;i++){
+ try{
+  const response=await req('/health');
+  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){health=payload;break;}}
+ }catch{}
  await sleep(2000);
 }
-assert.equal(health?.status,200,'Health route did not become available');
-assert.deepEqual(await health.json(),{ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.2.0'});
+assert.deepEqual(health,expectedHealth,'Expected new engine version did not become available');
 console.log('PASS health endpoint');
 const page=await req('/');assert.equal(page.status,200);assert.match(await page.text(),/Citizen registration/);
 console.log('PASS game homepage');

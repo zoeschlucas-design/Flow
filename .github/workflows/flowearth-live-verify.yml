@@ -1,0 +1,19 @@
+name: FlowEarth live verification
+on:
+  push:
+    branches: [feat/cloudflare-sdk]
+    paths: ['.github/workflows/flowearth-live-verify.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify public 0.2.0 game without credentials or redeploy
+        working-directory: apps/flowearth
+        run: node smoke.mjs https://flowearth-preview.zoeschlucas.workers.dev
