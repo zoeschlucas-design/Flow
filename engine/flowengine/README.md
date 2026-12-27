@@ -1,4 +1,4 @@
-# FlowEngine — experimental v0.6
+# FlowEngine — experimental v0.7
 
 Reusable deterministic simulation rules authored in Flow, independent of app UI, hosting and persistent storage. FlowEarth is the first consumer.
 
@@ -8,16 +8,17 @@ Flow host ABI v1: ordered typed inputs; status line followed by decimal integer 
 
 | Module | Purpose |
 |---|---|
-| work.flow | Legacy immediate-wage rule (not invoked by FlowEarth v0.6) |
+| work.flow | Legacy immediate-wage rule (not invoked by FlowEarth v0.7) |
 | rest.flow | Bounded energy replenishment and rest expense |
 | bank.flow | Transfer balances, reject insufficient funds |
 | raise.flow | Raise caps, experience and performance requirements |
 | promotion.flow | Rank, experience, training, education and performance gates |
 | learning.flow | Bounded training or study credits, energy and cost |
 | pay.flow | Bounded credit to a simulated payment instrument |
+| benefits.flow | Integer payroll deductions, employer retirement matching and health premium |
 | stat.flow | Configurable bounded daily stat gain |
 
-Clock-driven payroll is currently orchestrated by the host around the compiled Flow rules. In v0.6, each city owns a shared SQLite ledger, citizen records, employer budgets, player companies and payroll escrow. Transfers execute the genuine Flow bank rule; the host orchestrates transaction scope, scheduling and persistence. Original citizen DOs route existing identities and idempotently import their frozen snapshots. This is an initial shared city ledger with a resumable cross-city citizen relocation protocol, not a full cross-city economy. Finite bank working capital funds savings interest and personal loans, and payment behavior updates simulated credit. Commerce, municipal bonds, rental deposit escrow, voluntary civil settlements and effective-dated payroll tax voting now use the same local ledger.
+Clock-driven payroll is currently orchestrated by the host around the compiled Flow rules. In v0.7, each city owns a shared SQLite ledger, citizen records, employer budgets, player companies and payroll escrow. Transfers execute the genuine Flow bank rule; the host orchestrates transaction scope, scheduling and persistence. Original citizen DOs route existing identities and idempotently import their frozen snapshots. This is an initial shared city ledger with a resumable cross-city citizen relocation protocol, not a full cross-city economy. Finite bank working capital funds savings interest and personal loans, and payment behavior updates simulated credit. Payroll benefit deductions compile to a ninth genuine Flow Wasm module, and city ledger transfers preserve funded retirement assets and health premiums. Commerce, municipal bonds, rental deposit escrow, voluntary civil settlements and effective-dated payroll tax voting now use the same local ledger.
 
 ## Roadmap — detailed life simulator
 

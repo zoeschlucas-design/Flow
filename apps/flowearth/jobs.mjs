@@ -86,7 +86,7 @@ export function employmentDetails(citizen,city,now=Date.now()){
     basis:job.basis,hourly:hourlyRate(job,career,city),weeklySalary:hourlyRate(job,career,city)*40,
     payDays:job.payDays,weeklyHours:payroll.schedule.reduce((a,b)=>a+b,0),hoursWorked:payroll.hoursWorked,weekDay:payroll.weekDay,schedule:payroll.schedule,weekStartAt:payroll.lastAccruedAt-payroll.weekDay*DAY,
     manager:role.manager?{deadline:payroll.lastAccruedAt+(7-payroll.weekDay)*DAY,approved:payroll.managerApprovedForWeek===payroll.weekNumber+1,penalty:career.managerPenalty??0,roster:draftRoster(payroll.lastAccruedAt+(7-payroll.weekDay)*DAY)}:null,
-    earnedGross:payroll.gross,earnedTax:payroll.tax,earnedNet:payroll.net,advanced:payroll.advanced,
+    earnedGross:payroll.gross,earnedTax:payroll.tax,earnedNet:payroll.net,employeeRetirement:payroll.employeeRetirement??0,employerMatch:payroll.employerMatch??0,healthPremium:payroll.healthPremium??0,benefits:payroll.benefits??{retirementRate:0,healthPlan:false},advanced:payroll.advanced,
     advanceAvailable:Math.max(0,Math.floor(payroll.net*40/100)-payroll.advanced),
     nextPayAt:payroll.nextPayAt,nextAccrualAt:payroll.lastAccruedAt+DAY,nextReviewAt:citizen.nextReviewAt,performance:scorePerformance(job,career,citizen.stats),gains:job.gains,attendance:{...attendanceRecord(career),...attendanceWindow(payroll,now)},
     training:career.training,trainingCap:TRAINING_CAP,education:career.education,schoolSessions:SCHOOL_SESSIONS,

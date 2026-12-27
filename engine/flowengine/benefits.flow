@@ -1,0 +1,44 @@
+# Employee retirement and employer-matched contributions, plus health premium.
+Ask "" and save the answer as gross as whole number
+Ask "" and save the answer as tax as whole number
+Ask "" and save the answer as contribution percent as whole number
+Ask "" and save the answer as matched percent as whole number
+Ask "" and save the answer as premium as whole number
+Set base cents to 0
+Set remaining to gross
+While remaining is at least 100
+    Set chunk to 100
+    Set units to 1
+    While chunk multiplied by 2 is at most remaining
+        Set chunk to chunk multiplied by 2
+        Set units to units multiplied by 2
+    End while
+    Decrease remaining by chunk
+    Increase base cents by units
+End while
+Set employee to base cents multiplied by contribution percent
+Set matched to base cents multiplied by matched percent
+Set employee remainder to remaining multiplied by contribution percent
+Set matched remainder to remaining multiplied by matched percent
+While employee remainder is at least 100
+    Increase employee by 1
+    Decrease employee remainder by 100
+End while
+While matched remainder is at least 100
+    Increase matched by 1
+    Decrease matched remainder by 100
+End while
+Set available to gross minus tax
+If employee is greater than available
+    Set employee to available
+End if
+Set available to available minus employee
+If premium is greater than available
+    Set premium to 0
+End if
+Set available to available minus premium
+Say "ok"
+Say available
+Say employee
+Say matched
+Say premium

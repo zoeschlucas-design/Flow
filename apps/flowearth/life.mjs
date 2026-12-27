@@ -19,7 +19,7 @@ const goods=Object.freeze({
 });
 const validId=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/i.test(x);
 const int=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
-const actions=new Set(['stock-business','price-business','buy-goods','buy-essential','consume-goods','rent-home','pay-rent','leave-home','buy-bond','redeem-bond','propose-tax','start-election','join-election','vote-tax','vote-election','finalize-ballot','propose-marriage','answer-marriage','divorce','set-will','revoke-will','file-claim','answer-claim','withdraw-claim','apply-residency','cancel-residency','naturalize']);
+const actions=new Set(['stock-business','price-business','buy-goods','buy-essential','consume-goods','rent-home','pay-rent','leave-home','buy-bond','redeem-bond','propose-tax','start-election','join-election','vote-tax','vote-election','finalize-ballot','propose-marriage','answer-marriage','divorce','set-will','revoke-will','file-claim','answer-claim','withdraw-claim','apply-residency','cancel-residency','naturalize','medical-visit','claim-unemployment','cancel-unemployment']);
 export function parseLifeAction(input){
  const {action}=input;if(!actions.has(action))return null;
  const a={action};
@@ -72,7 +72,7 @@ export function initLife(e){
  'CREATE INDEX IF NOT EXISTS claim_b ON claims(respondent,status)'
  ];
  for(const q of commands)e.exec(q);
- for(const id of [LANDLORD,WHOLESALE])e.account(id);
+ for(const id of [LANDLORD,WHOLESALE,'clinic-provider'])e.account(id);
 }
 export function ensurePerson(e,id,c){if(!e.one('SELECT id FROM people WHERE id=?',id))e.exec('INSERT INTO people VALUES (?,?,?)',id,crypto.randomUUID(),c.name);}
 const personByHandle=(e,handle)=>e.one("SELECT p.id,p.handle,p.name FROM people p JOIN citizens c ON c.id=p.id WHERE p.handle=? AND NOT EXISTS (SELECT 1 FROM outgoing_moves m WHERE m.citizen=p.id AND m.status='prepared')",handle);
@@ -82,15 +82,16 @@ const life=c=>c.life??{home:null,arrears:0,bonds:[],inventory:{},hunger:0,hygien
 function editable(c){const next=structuredClone(c);next.life=structuredClone(life(c));return next;}
 function journal(c,kind,message,now){c.activity=[{at:now,kind,text:message},...c.activity].slice(0,12);}
 function transferCash(e,id,c,to,amount,now,reason){if(c.cash<amount||!e.canTransfer(wallet(id),to,amount))return false;e.transfer(wallet(id),to,amount,now,reason);c.cash-=amount;return true;}
-export function nextLifeDue(c){return life(c).home?.nextRentAt??null;}
+export function nextLifeDue(c){const l=life(c),dates=[l.home?.nextRentAt,l.unemployment?.active?l.unemployment.nextDue:null].filter(x=>x!=null);return dates.length?Math.min(...dates):null;}
 export function taxAt(e,defaultTax,at){return e.one('SELECT percent FROM tax_history WHERE effective<=? ORDER BY effective DESC LIMIT 1',at)?.percent??defaultTax;}
 export function settleLife(e,id,c,now){
  const current=life(c),next=editable(c),l=next.life;
+ if(l.health==null)l.health=100;
  if(!l.citizenship){l.citizenship=CITIES.find(city=>city.id===c.cityId).country;l.residenceSince=now;}
  if(l.lastNeedsAt===null){l.lastNeedsAt=now;}
  else{
   const days=Math.floor((now-l.lastNeedsAt)/DAY);
-  if(days>0){l.hunger=Math.min(100,l.hunger+days*15);l.hygiene=Math.max(0,l.hygiene-days*10);l.lastNeedsAt+=days*DAY;if(l.hunger>=70||l.hygiene<=30)next.energy=Math.max(0,next.energy-Math.min(40,days*5));}
+  if(days>0){l.hunger=Math.min(100,l.hunger+days*15);l.hygiene=Math.max(0,l.hygiene-days*10);l.lastNeedsAt+=days*DAY;if(l.hunger>=70||l.hygiene<=30){next.energy=Math.max(0,next.energy-Math.min(40,days*5));l.health=Math.max(0,l.health-Math.min(40,days*3));}}
  }
  // Each missed monthly charge becomes a recorded liability. The preview
  // does not perform evictions; arrears survive vacating a rental.
@@ -100,6 +101,16 @@ export function settleLife(e,id,c,now){
    if(!transferCash(e,id,next,LANDLORD,l.home.rent,due,'monthly rent'))l.arrears+=l.home.rent;
    journal(next,'housing',l.arrears?'Monthly rent processed; outstanding arrears $'+(l.arrears/100).toFixed(2)+'.':'Monthly rent paid.',due);
    l.home.nextRentAt+=MONTH;
+  }
+ }
+ if(l.unemployment?.active){
+  const u=l.unemployment;
+  if(next.jobId){u.active=false;}
+  else for(let i=0;i<4&&u.active&&u.nextDue<=now;i++){
+   if(!e.canTransfer(TREASURY,wallet(id),u.weekly)||next.cash+u.weekly>MAX_BALANCE){u.nextDue=now+DAY;break;}
+   e.transfer(TREASURY,wallet(id),u.weekly,u.nextDue,'unemployment benefit');next.cash+=u.weekly;u.remaining--;u.nextDue+=7*DAY;
+   if(!u.remaining)u.active=false;
+   journal(next,'unemployment','Weekly unemployment benefit paid.',now);
   }
  }
  if(JSON.stringify(current)===JSON.stringify(l)&&c.life)return c;
@@ -165,6 +176,24 @@ export function lifeAction(e,id,c,a,now,newId){
   if(a.industry==='hospitality'){l.hunger=Math.max(0,l.hunger-40);next.energy=Math.min(100,next.energy+10);}
   else if(['retail','healthcare-admin','medicine'].includes(a.industry))l.hygiene=Math.min(100,l.hygiene+35);
   message='Used '+goods[a.industry].name+'.';
+ }else if(action==='claim-unemployment'){
+  const last=c.lastTermination;
+  if(c.jobId||!last||last.reemployed||last.reason!=='layoff'||now-last.at>30*DAY||(c.careerProfiles[last.jobId]?.totalDays??0)<7)return fail('Eligibility requires a recent simulated layoff and seven completed employment days.');
+  if(l.unemployment?.terminationAt===last.at)return fail('A claim has already been made for this layoff.');
+  const weekly=Math.min(20000,Math.floor((last.previousWeeklyGross??0)*35/100));
+  if(weekly<=0)return fail('No qualifying scheduled earnings.');
+  l.unemployment={terminationAt:last.at,active:true,weekly,remaining:4,nextDue:now+7*DAY};message='Unemployment claim approved; four weekly funded benefit payments while eligible.';
+ }else if(action==='cancel-unemployment'){
+  if(!l.unemployment?.active)return fail('No active unemployment claim.');
+  l.unemployment.active=false;message='Unemployment claim ended.';
+ }else if(action==='medical-visit'){
+  if(l.lastClinicAt!=null&&now-l.lastClinicAt<DAY)return fail('Only one simulated wellness appointment per day.');
+  const covered=(c.healthCoverageUntil??0)>=now,fee=covered?2000:6000,subsidy=covered?4000:0;
+  if(next.cash<fee||!e.canTransfer(wallet(id),'clinic-provider',fee)||!e.canTransfer('insurance-provider','clinic-provider',subsidy))return fail('Insufficient personal funds or health plan capital.');
+  transferCash(e,id,next,'clinic-provider',fee,now,'wellness appointment');
+  e.transfer('insurance-provider','clinic-provider',subsidy,now,'insured wellness reimbursement');
+  l.lastClinicAt=now;l.health=Math.min(100,(l.health??100)+15);next.energy=Math.min(100,next.energy+20);
+  message='Completed a simulated wellness appointment'+(covered?' with health plan coverage.':'.');
  }else if(action==='rent-home'){
   const home=RENTALS.find(x=>x.id===a.home);
   if(l.home||l.arrears>0)return fail('End your current lease and resolve rent arrears first.');
@@ -297,7 +326,7 @@ function relocationEligibility(e,id,c,destination,now){
  const l=life(c),permit=l.permit;
  if(!permit||permit.destination!==destination||now<permit.readyAt)return 'Residency permit is missing or still processing.';
  if(c.jobId||c.pendingPayroll.length||c.payroll)return 'Resign and receive all final wages before relocating.';
- if(l.home||l.arrears||l.bonds.length||c.finance?.loans.length||e.businessList(id).length)return 'End local leases, settle rent, repay loans, redeem bonds and close local businesses before relocating.';
+ if(l.home||l.arrears||l.bonds.length||l.unemployment?.active||c.finance?.loans.length||e.businessList(id).length)return 'End local leases, settle rent, repay loans, redeem bonds and close local businesses before relocating.';
  if(marriage(e,id)||e.one("SELECT id FROM marriage_requests WHERE (sender=? OR recipient=?) AND status='pending'",id,id)||e.one('SELECT citizen FROM wills WHERE citizen=? OR beneficiary=?',id,id))return 'Resolve local marriage, open proposals and will designations before moving in this preview.';
  if(e.one("SELECT id FROM claims WHERE (claimant=? OR respondent=?) AND status IN ('filed','contested')",id,id))return 'Resolve outstanding civil claims before moving.';
  if(e.one('SELECT citizen FROM mayor WHERE citizen=? AND term_ends>?',id,now)||e.one('SELECT c.citizen FROM candidates c JOIN ballots b ON b.id=c.ballot WHERE c.citizen=? AND b.result IS NULL',id))return 'Resolve your elected office or active candidacy before relocating.';
@@ -332,11 +361,12 @@ export function acceptMove(e,id,moveId,snapshot,handle,now){
  if(e.load(id)||!snapshot||!validId(handle))return {status:409,error:'Destination already has an active citizen or invalid arrival.'};
  const prior=e.one('SELECT id,handle FROM people WHERE id=? OR handle=?',id,handle);
  if(prior&&(prior.id!==id||prior.handle!==handle))return {status:409,error:'Destination identity conflict.'};
- const amount=snapshot.cash+snapshot.bank+snapshot.payCard+snapshot.checks.balance;
- if(!e.canTransfer('opening-reserve',wallet(id),amount))return {status:409,error:'Destination cannot fund relocation at this time.'};
+ const amount=snapshot.cash+snapshot.bank+snapshot.payCard+snapshot.checks.balance,retirement=snapshot.retirement??0;
+ if(e.balance('opening-reserve')<amount+retirement||!e.canTransfer('opening-reserve',wallet(id),amount)||!e.canTransfer('opening-reserve','retirement:'+id,retirement))return {status:409,error:'Destination cannot fund relocation at this time.'};
  // Source wallet remains frozen until the destination has committed.
  e.account(wallet(id));e.account('payroll-escrow:'+id);
  e.transfer('opening-reserve',wallet(id),amount,now,'incoming relocation '+moveId);
+ e.transfer('opening-reserve','retirement:'+id,retirement,now,'incoming retirement relocation '+moveId);
  if(!prior)e.exec('INSERT INTO people VALUES (?,?,?)',id,handle,snapshot.name);
  e.exec('INSERT INTO arrivals VALUES (?,?,?)',moveId,id,now);
  e.save(id,snapshot,now);return {status:200};
@@ -348,6 +378,7 @@ export function finishMove(e,id,moveId,now){
  const c=e.load(id);if(!c)return {status:409,error:'Source state unavailable.'};
  const amount=e.balance(wallet(id));
  e.transfer(wallet(id),'opening-reserve',amount,now,'outgoing relocation '+moveId);
+ e.transfer('retirement:'+id,'opening-reserve',e.balance('retirement:'+id),now,'outgoing retirement relocation '+moveId);
  e.exec('DELETE FROM citizens WHERE id=?',id);
  e.exec("UPDATE outgoing_moves SET status='completed' WHERE move_id=?",moveId);
  return {status:200};

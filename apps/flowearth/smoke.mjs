@@ -12,7 +12,7 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.6.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.7.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
@@ -59,6 +59,8 @@ state=await action('choose-job',{jobId:'logistics',payMethod:'bank:northland-che
 assert.equal(state.employment.payDays,7);assert.equal(state.payroll.nextPayAt-state.payroll.lastAccruedAt,7*86400000);
 assert.equal(state.accounts['northland-checking'].balance,5500);assert.equal(state.payroll.net,0);
 console.log('PASS weekly employment, one-time bonus, direct deposit and payroll alarm setup');
+state=await action('set-benefits',{retirementRate:4,healthPlan:true});assert.deepEqual(state.employment.benefits,{retirementRate:4,healthPlan:true});assert.equal(state.retirement??0,0);
+console.log('PASS optional payroll benefits enrollment without unearned contributions');
 await reject('advance-pay',{amount:1});await reject('raise');
 console.log('PASS no unearned advances or premature raise');
 state=await action('set-availability',{availability:[0,8,8,8,8,8,0]});assert.deepEqual(state.availability,[0,8,8,8,8,8,0]);
@@ -71,7 +73,7 @@ console.log('PASS college enrollment and study');
 state=await action('deposit',{accountId:'northland-checking',amount:1000});
 assert.equal(state.accounts['northland-checking'].balance,6500);
 state=await action('choose-job',{jobId:'retail',payMethod:'check'});
-assert.equal(state.employment.payDays,14);assert.equal(state.payMethod.kind,'check');
+assert.equal(state.employment.payDays,14);assert.equal(state.payMethod.kind,'check');assert.deepEqual(state.employment.benefits,{retirementRate:0,healthPlan:false});
 assert.equal(state.payroll.nextPayAt-state.payroll.lastAccruedAt,14*86400000);
 assert.equal(state.checks.balance,0);assert.equal(state.accounts['northland-checking'].balance,6500);
 console.log('PASS biweekly pay, paper check option and preserved savings');
@@ -120,6 +122,11 @@ assert.equal(buyer.finance.score,600);
 buyer=await action('open-account',{productId:'foundation-checking'});
 await reject('apply-loan',{bankId:'foundation',amount:10000,months:3});
 console.log('PASS lender catalog, credit profile and loan employment requirement');
+await reject('claim-unemployment');
+const previous=buyer.cash;
+buyer=await action('medical-visit');assert.equal(buyer.cash,previous-6000);
+await reject('medical-visit');
+console.log('PASS simulated wellness visit, cash settlement, and eligibility guards');
 
 
 

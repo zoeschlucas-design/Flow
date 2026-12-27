@@ -16,7 +16,7 @@ export const CITIES=Object.freeze([
 const cityById=id=>CITIES.find(city=>city.id===id);
 const safeInt=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 const fmt=cents=>'$'+(cents/100).toFixed(2);
-const ACTIONS=new Set(['work','rest','deposit','withdraw','choose-job','resign','train','study','raise','promotion','college-enroll','college-study','open-account','change-pay','advance-pay','cash-check','withdraw-card','set-availability','approve-schedule','attendance-mode','clock-in','clock-out','call-out','use-pto','use-sick']);
+const ACTIONS=new Set(['work','rest','deposit','withdraw','choose-job','resign','train','study','raise','promotion','college-enroll','college-study','open-account','change-pay','advance-pay','cash-check','withdraw-card','set-availability','approve-schedule','attendance-mode','clock-in','clock-out','call-out','use-pto','use-sick','set-benefits']);
 export const ERRORS=Object.freeze({
  energy:'You need more energy before doing that.',full:'You are already fully rested.',funds:'Insufficient available funds.',limit:'A preview balance limit was reached.',
  unknown:'That action is not supported.',reputation:'Experience limit reached.',unemployed:'Choose an entry-level job first.',
@@ -80,11 +80,12 @@ export function parseAction(value){
  if(action==='college-enroll'&&!programById(value.programId))throw new TypeError('Choose an available college program.');
  if(action==='open-account'&&!bankProduct(value.productId))throw new TypeError('Choose an available bank account.');
  if(action==='set-availability'&&(!Array.isArray(value.availability)||value.availability.length!==7||!value.availability.every(v=>safeInt(v,0,8))))throw new TypeError('Enter seven daily availability values from 0 to 8 hours.');
+ if(action==='set-benefits'&&(![0,2,4,6].includes(value.retirementRate)||typeof value.healthPlan!=='boolean'))throw new TypeError('Choose a valid retirement rate and health plan.');
  if(action==='attendance-mode'&&typeof value.manual!=='boolean')throw new TypeError('Choose an attendance mode.');
  const needsAmount=['deposit','withdraw','advance-pay','withdraw-card'].includes(action);
  const amount=needsAmount?value.amount:0;
  if(!safeInt(amount,needsAmount?1:0,MAX_BALANCE))throw new TypeError('Enter a positive amount in whole cents.');
- return {action,amount,jobId:value.jobId,employerId:value.employerId??null,programId:value.programId,productId:value.productId,accountId:value.accountId,payMethod:value.payMethod,manual:value.manual,availability:value.availability};
+ return {action,amount,jobId:value.jobId,employerId:value.employerId??null,programId:value.programId,productId:value.productId,accountId:value.accountId,payMethod:value.payMethod,manual:value.manual,retirementRate:value.retirementRate,healthPlan:value.healthPlan,availability:value.availability};
 }
 function runRule(modules,name,inputs,keys){
  const [status,...values]=runFlow(modules[name],inputs).trimEnd().split('\n');
@@ -122,6 +123,8 @@ function assertProfile(profile,job){
 function accruedPayment(modules,c,payroll,method,at,description){
  const due=payroll.net-payroll.advanced;
  if(!credit(modules,c,method,due))return false;
+ const stub={at,description,method:paymentLabel(c,method),gross:payroll.gross??null,tax:payroll.tax??null,employeeRetirement:payroll.employeeRetirement??0,employerMatch:payroll.employerMatch??0,healthPremium:payroll.healthPremium??0,net:payroll.net,advanced:payroll.advanced,paid:due};
+ c.paystubs=[stub,...(c.paystubs??[])].slice(0,24);
  journal(c,'payday',description+': '+fmt(due)+' to '+paymentLabel(c,method)+' ('+fmt(payroll.advanced)+' already advanced).',at);
  return true;
 }
@@ -147,14 +150,24 @@ export function settleEmployment(modules,original,now=Date.now(),accounting=null
  // Bound catch-up per invocation; an overdue cursor schedules another alarm.
  for(let n=0;n<28 && p.lastAccruedAt+DAY<=now;n++){
    const at=p.lastAccruedAt+DAY,attendance=resolveAttendance(p,profile),earned=dayEarnings(job,profile,{...city,taxPercent:accounting?.taxPercent?.(at)??city.taxPercent},p,attendance);
-   const next={...p,gross:p.gross+earned.gross,tax:p.tax+earned.tax,net:p.net+earned.net,hoursWorked:p.hoursWorked+earned.hours,lastAccruedAt:at,weekDay:p.weekDay+1};
+   const benefit=p.benefits??{retirementRate:0,healthPlan:false};
+   if(benefit.retirementRate||benefit.healthPlan){
+     const result=runRule(modules,'benefits',[earned.gross,earned.tax,benefit.retirementRate,Math.min(3,benefit.retirementRate),benefit.healthPlan&&earned.gross>0?200:0],['net','employeeRetirement','employerMatch','healthPremium']);
+     Object.assign(earned,result);
+     if(earned.net+earned.employeeRetirement+earned.healthPremium+earned.tax!==earned.gross)throw new Error('Payroll benefit reconciliation failed');
+   }
+   const employeeRetirement=earned.employeeRetirement??0,employerMatch=earned.employerMatch??0,healthPremium=earned.healthPremium??0;
+   const next={...p,gross:p.gross+earned.gross,tax:p.tax+earned.tax,net:p.net+earned.net,employeeRetirement:(p.employeeRetirement??0)+employeeRetirement,employerMatch:(p.employerMatch??0)+employerMatch,healthPremium:(p.healthPremium??0)+healthPremium,hoursWorked:p.hoursWorked+earned.hours,lastAccruedAt:at,weekDay:p.weekDay+1};
+   if((c.retirement??0)+employeeRetirement+employerMatch>MAX_BALANCE){c.payrollBlocked=true;break;}
    if(next.net>MAX_BALANCE||accounting&&!accounting.canAccrue(job.id,earned)){c.payrollBlocked=true;break;}
    let payment=0;
    if(at>=next.nextPayAt){
      if(!accruedPayment(modules,c,next,c.payMethod,next.nextPayAt,'Regular paycheck')){c.payrollBlocked=true;break;}
-     payment=next.net-next.advanced;next.gross=0;next.tax=0;next.net=0;next.advanced=0;next.nextPayAt+=job.payDays*DAY;
+     payment=next.net-next.advanced;next.gross=0;next.tax=0;next.net=0;next.advanced=0;next.employeeRetirement=0;next.employerMatch=0;next.healthPremium=0;next.nextPayAt+=job.payDays*DAY;
    }
    accounting?.accrue(job.id,earned,at);
+   if(employeeRetirement+employerMatch)c.retirement=(c.retirement??0)+employeeRetirement+employerMatch;
+   if(healthPremium===200)c.healthCoverageUntil=at+7*DAY;
    if(payment)accounting?.payday(payment,at,'regular paycheck');
    profile.attendance=attendance.record;next.dayStatus=null;next.manualAttendance=p.nextManualAttendance??p.manualAttendance??false;next.nextManualAttendance=next.manualAttendance;
    if(attendance.warning)journal(c,'attendance','Attendance warning: repeated missed or incomplete shifts.',at);
@@ -188,9 +201,17 @@ export function nextAlarm(c,now=Date.now()){
 function detachJob(c){
  if(c.payroll&&c.payroll.net>c.payroll.advanced){
    if(c.pendingPayroll.length>=30)return false;
-   c.pendingPayroll.push({net:c.payroll.net,advanced:c.payroll.advanced,dueAt:c.payroll.nextPayAt,method:{...c.payMethod}});
+   c.pendingPayroll.push({gross:c.payroll.gross,tax:c.payroll.tax,employeeRetirement:c.payroll.employeeRetirement??0,employerMatch:c.payroll.employerMatch??0,healthPremium:c.payroll.healthPremium??0,net:c.payroll.net,advanced:c.payroll.advanced,dueAt:c.payroll.nextPayAt,method:{...c.payMethod}});
  }
  c.jobId=null;c.employerId=null;c.payroll=null;c.nextReviewAt=null;return true;
+}
+export function terminateEmployment(c,now,reason){
+ if(!c.jobId||c.payrollBlocked||c.payroll.lastAccruedAt+DAY<=now)return null;
+ const next=clone(c),jobId=next.jobId,employerId=next.employerId;
+ if(!detachJob(next))return null;
+ next.lastTermination={at:now,reason,jobId,employerId};
+ journal(next,'termination','Employment ended by the employer ('+reason+'). Any earned final wages remain reserved.',now);
+ return next;
 }
 export function transition(modules,original,command,now=Date.now(),alreadySettled=false){
  const citizen=alreadySettled?original:settleEmployment(modules,original,now),a=parseAction(command),{action,amount}=a;
@@ -202,6 +223,10 @@ export function transition(modules,original,command,now=Date.now(),alreadySettle
  if(['choose-job','resign','raise','promotion'].includes(action)&&c.payroll&&c.payroll.lastAccruedAt+DAY<=now)return reject('pending payroll');
  if(action==='set-availability'){
    c.availability=[...a.availability];text='Updated availability for the next workweek.';
+ }else if(action==='set-benefits'){
+   if(!c.jobId)return reject('unemployed');
+   if(c.payroll.lastAccruedAt+DAY<=now)return reject('pending payroll');
+   c.payroll.benefits={retirementRate:a.retirementRate,healthPlan:a.healthPlan};text='Updated retirement and health benefit enrollment for future completed workdays.';
  }else if(['attendance-mode','clock-in','clock-out','call-out','use-pto','use-sick'].includes(action)){
    if(!c.jobId)return reject('unemployed');
    const p=c.payroll,profile=c.careerProfiles[c.jobId],window=attendanceWindow(p,now);
@@ -251,7 +276,9 @@ export function transition(modules,original,command,now=Date.now(),alreadySettle
    if(c.payrollBlocked||!detachJob(c))return reject('pending payroll');
    const profile=c.careerProfiles[job.id]??initialCareer();assertProfile(profile,job);
    if(profile.attendance)profile.attendance={...profile.attendance,ptoMinutes:0,sickMinutes:0,penalty:0};
-   c.careerProfiles[job.id]=profile;c.jobId=job.id;c.employerId=a.employerId??null;c.payMethod=method;c.payroll=newPayroll(job,profile,c.stats,c.availability,now);c.nextReviewAt=now+REVIEW_INTERVAL;
+   c.careerProfiles[job.id]=profile;c.jobId=job.id;c.employerId=a.employerId??null;c.payMethod=method;
+   if(c.life?.unemployment?.active)c.life.unemployment.active=false;
+   if(c.lastTermination)c.lastTermination.reemployed=true;c.payroll=newPayroll(job,profile,c.stats,c.availability,now);c.nextReviewAt=now+REVIEW_INTERVAL;
    let bonus=0;
    if(!profile.bonusClaimed){bonus=job.bonus;if(!credit(modules,c,method,bonus))return reject('limit');profile.bonusClaimed=true;}
    text='Hired as '+job.roles[profile.level].title+'. '+(job.payDays===7?'Weekly':'Biweekly')+' pay.'+(bonus?' '+fmt(bonus)+' sign-on bonus.':'');

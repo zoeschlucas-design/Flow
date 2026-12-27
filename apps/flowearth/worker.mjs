@@ -7,13 +7,14 @@ import promotion from './build/promotion.wasm';
 import learning from './build/learning.wasm';
 import pay from './build/pay.wasm';
 import stat from './build/stat.wasm';
+import benefits from './build/benefits.wasm';
 import { CITIES, JOBS, COLLEGE, STAT_NAMES, BANK_PRODUCTS, createCitizen, publicCitizen, parseAction, settleEmployment, nextAlarm, transition, ERRORS } from './game.mjs';
 import { renderPage } from './ui.mjs';
 import { parseFinanceAction,LENDERS } from './finance.mjs';
 import { parseLifeAction, RENTALS, prepareMove, acceptMove, finishMove, cancelMove, pendingMove } from './life.mjs';
 import { CityEconomy, parseBusinessAction, MIN_STARTUP } from './economy.mjs';
 
-const modules = { work, rest, bank, raise, promotion, learning, pay, stat };
+const modules = { work, rest, bank, raise, promotion, learning, pay, stat, benefits };
 const cookieName = '__Host-flowearth';
 const headers = { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer' };
 const json = (data, status=200) => Response.json(data,{status,headers});
@@ -216,7 +217,7 @@ export default {
         return new Response(renderPage(nonce),{ headers:{...headers,'Content-Type':'text/html; charset=utf-8',
           'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` } });
       }
-      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.6.0'});
+      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.7.0'});
       let session=readSession(request);
       if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS,college:COLLEGE,stats:STAT_NAMES,bankProducts:BANK_PRODUCTS,minStartup:MIN_STARTUP,rentals:RENTALS,lenders:LENDERS});
       if (pathname==='/api/market' && request.method==='GET') {

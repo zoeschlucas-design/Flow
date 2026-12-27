@@ -15,6 +15,7 @@ const uuid=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/i.test(x);
 export function initFinance(e,now){
  for(const b of LENDERS){const id=bank(b.id);if(!e.one('SELECT id FROM accounts WHERE id=?',id)){e.account(id);e.transfer(RESERVE,id,Math.min(100_000_000,e.balance(RESERVE)),now,'initial bank working capital');}}
  e.account('insurance-provider');
+ if(!e.one('SELECT id FROM accounts WHERE id=?','insurance-capitalized')){e.account('insurance-capitalized');e.transfer(RESERVE,'insurance-provider',Math.min(10_000_000,e.balance(RESERVE)),now,'initial mutual health plan capital');}
 }
 export function parseFinanceAction(input){
  const {action}=input;if(!actions.has(action))return null;
