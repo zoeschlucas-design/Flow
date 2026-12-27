@@ -1,0 +1,19 @@
+# Pure FlowEngine rest transaction.
+Ask "" and save the answer as cash as whole number
+Ask "" and save the answer as energy as whole number
+Ask "" and save the answer as rest cost as whole number
+Set status to "ok"
+If energy is 100
+    Set status to "full"
+Otherwise if cash is below rest cost
+    Set status to "funds"
+Otherwise
+    Decrease cash by rest cost
+    Increase energy by 50
+    If energy is greater than 100
+        Set energy to 100
+    End if
+End if
+Say status
+Say cash
+Say energy

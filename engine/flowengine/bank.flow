@@ -1,0 +1,18 @@
+# Positive transfer deposits; negative transfer withdraws.
+Ask "" and save the answer as cash as whole number
+Ask "" and save the answer as bank as whole number
+Ask "" and save the answer as transfer as whole number
+Set status to "ok"
+Set new cash to cash minus transfer
+Set new bank to bank plus transfer
+If new cash is below 0 or new bank is below 0
+    Set status to "funds"
+Otherwise if new cash is greater than 100000000000 or new bank is greater than 100000000000
+    Set status to "limit"
+Otherwise
+    Set cash to new cash
+    Set bank to new bank
+End if
+Say status
+Say cash
+Say bank

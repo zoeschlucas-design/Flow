@@ -1,0 +1,20 @@
+# Pure FlowEngine work transaction. Whole numbers are simulated cents.
+Ask "" and save the answer as cash as whole number
+Ask "" and save the answer as energy as whole number
+Ask "" and save the answer as reputation as whole number
+Ask "" and save the answer as wage as whole number
+Ask "" and save the answer as tax as whole number
+Set status to "ok"
+If energy is below 25
+    Set status to "energy"
+Otherwise if cash plus wage minus tax is greater than 100000000000
+    Set status to "limit"
+Otherwise
+    Increase cash by wage minus tax
+    Decrease energy by 25
+    Increase reputation by 1
+End if
+Say status
+Say cash
+Say energy
+Say reputation
