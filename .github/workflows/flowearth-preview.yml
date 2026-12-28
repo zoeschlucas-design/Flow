@@ -1,4 +1,4 @@
-name: FlowEarth v0.17 visual life hub, justice and communications preview
+name: FlowEarth v0.17 visual life hub, justice and communications preview (Ubuntu 24.04)
 on:
   push:
     branches: [feat/cloudflare-sdk]
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   preview:
     if: github.event_name == 'push' && github.ref == 'refs/heads/feat/cloudflare-sdk'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       WRANGLER_SEND_METRICS: 'false'
