@@ -16,7 +16,7 @@ test('each portal command belongs to its extension and each section has usable m
  for(const group of extensionUI){
   const layer=extensions.find(x=>x.key===group.key);assert.ok(layer);
   for(const section of group.sections){
-   assert.ok(section.title);assert.ok(['work','money','business','home','government','family'].includes(section.area),section.area);
+   assert.ok(section.title);assert.ok(['work','money','business','home','government','family','phone'].includes(section.area),section.area);
    for(const command of section.actions??[]){
     assert.ok(command.label);assert.ok(layer.has({action:command.action}),command.action);assert.ok(!known.has(command.action),command.action);known.add(command.action);
     const fields=new Set();
@@ -68,7 +68,7 @@ test('extension portal initializes all sections, filters by life area, and rende
   else if(path.startsWith('/api/market'))data=e.market('brookfield',now);
   else if(path==='/api/action'){
    const input=JSON.parse(opts.body),command=parseExtensionAction(input);
-   assert.ok(command);const r=e.execute(id,e.load(id),command,now+2000,crypto.randomUUID(),input.requestId);
+   assert.ok(command);const r=e.execute(id,e.load(id),command,now+2000,crypto.randomUUID(),input.commandId);
    return {ok:r.status===200,json:async()=>r};
   }else throw Error(path);
   return {ok:true,json:async()=>data};
@@ -90,4 +90,35 @@ test('extension portal initializes all sections, filters by life area, and rende
  assert.equal(document.getElementById('error').textContent,'');assert.equal(e.load(id).propertyWorld.location,'center');
  assert.ok(e.load(id).energy<100);
 
+});
+test('overview-first portal and phone area connect, render messages and submit a real communication command',async()=>{
+ const db=new DatabaseSync(':memory:'),e=new CityEconomy({exec:(q,...a)=>db.prepare(q).all(...a)},modules);
+ const id='d'.repeat(64),now=Date.now()-10000;
+ e.init(now);e.import(id,createCitizen('Phone Portal Tester','brookfield',now),now);e.settle(id,e.load(id),now);
+ e.action(id,e.load(id),{action:'mobile-buy-phone',model:'basic'},now+1000,crypto.randomUUID());e.action(id,e.load(id),{action:'mobile-start-plan',plan:'starter'},now+2000,crypto.randomUUID());
+ const state=e.public(e.load(id),id,Date.now()),number=state.extensions.mobile.number,peer='FE-ABCDEF-123456-ABCDEF';
+ const snapshot={number,messagePrivacy:'everyone',remainingMessages:60,remainingPosts:15,unread:1,messages:[{id:crypto.randomUUID(),text:'Hello <b>as text</b>',at:now,sender:peer,recipient:number,outgoing:false,readAt:null}],contacts:[],blocks:[],profile:{username:'portal_test',bio:'Demo',followers:0,following:[]},feed:[]};
+ const html=renderPage('phone-test'),document=fakeDOM(html);let sent;
+ const ctx=vm.createContext({document,console,crypto,confirm:()=>true,fetch:async(path,opts)=>{
+  let data;
+  if(path==='/api/world')data=catalog;
+  else if(path==='/api/citizen')data={citizen:state};
+  else if(path.startsWith('/api/market'))data=e.market('brookfield',now);
+  else if(path==='/api/communications'){
+   if(opts.method==='POST'){sent=JSON.parse(opts.body);assert.equal(sent.action,'send-message');assert.ok(sent.commandId);snapshot.remainingMessages--;snapshot.messages.unshift({id:crypto.randomUUID(),text:sent.text,at:now,sender:number,recipient:peer,outgoing:true,readAt:null});}
+   data={communications:snapshot};
+  }else throw Error(path);
+  return {ok:true,json:async()=>data};
+ }});
+ const script=html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1].replace(/initialize\(\);\s*$/,'globalThis.initialized=initialize();').replace("}catch(e){setStatus('','Unable to connect. Refresh to try again.');}","}catch(e){throw e;}");
+ vm.runInContext(script,ctx);await ctx.initialized;
+ assert.ok(document.querySelectorAll('[data-area]').every(p=>p.hidden===(p.dataset.area!=='overview')));
+ document.querySelector('[data-view="phone"]').listeners.click();
+ await new Promise(r=>setTimeout(r,20));
+ assert.equal(document.getElementById('phone-apps').hidden,false);assert.equal(document.getElementById('social-profile').textContent.startsWith('@portal_test'),true);
+ assert.equal(document.getElementById('message-list').children.length,1);
+ document.getElementById('message-number').value=peer;document.getElementById('message-text').value='Reply';
+ await document.getElementById('message-form').listeners.submit({preventDefault(){}});
+ assert.equal(sent.text,'Reply');assert.equal(sent.number,peer);assert.equal(document.getElementById('message-text').value,'');assert.equal(document.getElementById('message-list').children.length,2);
+ assert.equal(document.getElementById('error').textContent,'');
 });

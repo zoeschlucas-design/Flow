@@ -3,6 +3,7 @@
 import * as property from './property-world.mjs';
 import * as justice from './justice-family.mjs';
 import * as markets from './markets-governance.mjs';
+import * as mobile from './mobile.mjs';
 
 const register=(key,prefix,m)=>Object.freeze({
  key, init:m['init'+prefix], settle:m['settle'+prefix], nextDue:m['next'+prefix+'Due'],
@@ -12,7 +13,8 @@ const register=(key,prefix,m)=>Object.freeze({
 export const extensions=Object.freeze([
  register('propertyWorld','PropertyWorld',property),
  register('justiceFamily','JusticeFamily',justice),
- register('marketsGovernance','MarketsGovernance',markets)
+ register('marketsGovernance','MarketsGovernance',markets),
+ register('mobile','Mobile',mobile)
 ]);
 for(const layer of extensions){
  for(const name of ['init','settle','nextDue','public','market','parse','has','action','moveBlock']){

@@ -16,6 +16,7 @@ import { parseFinanceAction,LENDERS } from './finance.mjs';
 import { parseLifeAction, RENTALS, prepareMove, acceptMove, finishMove, cancelMove, pendingMove } from './life.mjs';
 import { CityEconomy, parseBusinessAction, MIN_STARTUP } from './economy.mjs';
 import {parseTradeAction,tradeListings,tradePolicy,quoteTrade,prepareTrade,fulfillTrade,finishTrade,cancelTrade} from './trade.mjs';
+import {CommunicationStore,parseCommunication,communicationDigest} from './communications.mjs';
 import {parseSession,parseRecoveryCode,authorizeAccount,prepareAccount,activateAccount,recoverAccount,logoutAccount} from './account.mjs';
 
 const modules = { work, rest, bank, raise, promotion, learning, pay, stat, benefits, assessment };
@@ -184,10 +185,20 @@ export class Citizen extends DurableObject {
     const response=await this.forward('/state');
     if(!response.ok)throw new Error('Citizen migration must be retried');
   }
-  async present(response){
+  async present(response,registerPhone=false){
     if(!response.ok)return response;
     const payload=await response.json();if(payload.citizen)payload.citizen.accountProtected=!!(await this.ctx.storage.get('auth'));
+    if(registerPhone&&payload.citizen?.extensions?.mobile?.active){
+      // The city purchase is already committed. A network outage must never
+      // lose the purchased plan; the next phone connection retries enrollment.
+      try{await this.networkCall(payload.citizen.extensions.mobile,{action:'sync'});}catch{}
+    }
     return json(payload,response.status);
+  }
+  networkCall(m,action,commandId){
+    const actor={id:this.ctx.id.toString(),number:m.number,cycle:m.plan.cycleStart,paidUntil:m.plan.paidThrough,plan:m.plan.id};
+    const network=this.env.COMMUNICATIONS.get(this.env.COMMUNICATIONS.idFromName('flowearth-preview-network'));
+    return network.fetch('https://communications.internal/connect',{method:'POST',body:JSON.stringify({actor,action,commandId})});
   }
   async fetch(request){
     const path=new URL(request.url).pathname,token=request.headers.get('X-FlowEarth-Session');
@@ -205,6 +216,14 @@ export class Citizen extends DurableObject {
       });
     }
     if(!(await authorizeAccount(this.ctx.storage,token)))return json({error:'This citizen is protected. Sign in using your saved recovery code.'},401);
+    if(path==='/communications'&&request.method==='POST'){
+      if(await this.ctx.storage.get('move')||await this.ctx.storage.get('trade'))return json({error:'Finish your pending relocation or purchase first.'},409);
+      const input=await request.json(),result=await this.forward('/state');
+      if(!result.ok)return result;
+      const {citizen}=await result.json(),m=citizen?.extensions?.mobile;
+      if(!m?.active)return json({error:'Purchase a phone and activate an available mobile plan first.'},403);
+      return this.networkCall(m,input.action,input.commandId);
+    }
     if(path==='/state'&&request.method==='GET'){
       if(await this.ctx.storage.get('trade')){const error=await this.ctx.blockConcurrencyWhile(()=>this.resumeTrade());if(error&&await this.ctx.storage.get('trade'))return json({error:'Order is processing. Refresh to retry.'},503);}
       if(await this.ctx.storage.get('move')){const error=await this.ctx.blockConcurrencyWhile(()=>this.resumeMove());if(error&&await this.ctx.storage.get('move'))return json({error:'Relocation is processing. Refresh to retry.'},503);}
@@ -216,7 +235,7 @@ export class Citizen extends DurableObject {
       if(path==='/action'&&input.action==='order-intercity')return this.present(await this.orderTrade(input));
       if(await this.ctx.storage.get('trade'))return json({error:'Order is processing. Refresh before taking another action.'},409);
       if(await this.ctx.storage.get('move'))return json({error:'Relocation is processing. Refresh before taking another action.'},409);
-      const result=await this.forward(path,input);return this.present(result);
+      const result=await this.forward(path,input);return this.present(result,path==='/action'&&input.action==='mobile-start-plan');
     }
     return json({error:'Not found.'},404);
   }
@@ -301,6 +320,27 @@ export class City extends DurableObject {
   }
 }
 
+// Separate network database, independent of every city ledger. The preview uses
+// one network shard; production can partition mailbox and feed traffic.
+export class Communications extends DurableObject {
+  constructor(ctx,env){
+    super(ctx,env);this.network=new CommunicationStore(ctx.storage.sql);
+    ctx.storage.transactionSync(()=>this.network.init());
+  }
+  async fetch(request){
+    if(new URL(request.url).pathname!=='/connect'||request.method!=='POST')return json({error:'Not found.'},404);
+    const input=await request.json();
+    let action;
+    try{action=['state','sync'].includes(input.action?.action)?{action:input.action.action}:parseCommunication(input.action);}
+    catch(error){return json({error:error.message},400);}
+    const digest=await communicationDigest(action);
+    return this.ctx.storage.transactionSync(()=>{
+      const {status,...payload}=this.network.command(input.actor,action,input.commandId,digest,Date.now(),crypto.randomUUID());
+      return json(payload,status);
+    });
+  }
+}
+
 function readSession(request) {
   const match=(request.headers.get('cookie')||'').split(';').map(c=>c.trim()).find(c=>c.startsWith(cookieName+'='));
   return parseSession(match?.slice(cookieName.length+1));
@@ -320,7 +360,7 @@ export default {
         return new Response(renderPage(nonce),{ headers:{...headers,'Content-Type':'text/html; charset=utf-8',
           'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` } });
       }
-      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.14.0'});
+      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.15.0'});
       let session=readSession(request);
       if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS,college:COLLEGE,stats:STAT_NAMES,bankProducts:BANK_PRODUCTS,minStartup:MIN_STARTUP,rentals:RENTALS,lenders:LENDERS,extensions:extensionUI});
       if(pathname==='/api/trade/catalog'&&request.method==='GET'){
@@ -341,6 +381,19 @@ export default {
         if (!session) return json({citizen:null});
         const result=await env.CITIZENS.get(env.CITIZENS.idFromName(session.route)).fetch('https://citizen.internal/state',{headers:authHeaders(session)});
         return result.status===401?json({citizen:null,accountLocked:true}):result;
+      }
+      if(pathname==='/api/communications'&&['GET','POST'].includes(request.method)){
+        if(!session)return json({error:'Sign into a citizen first.'},401);
+        let action={action:'state'},commandId;
+        if(request.method==='POST'){
+          if(request.headers.get('origin')!==origin)return json({error:'Cross-origin requests are not accepted.'},403);
+          try{
+            const input=await body(request);action=parseCommunication(input);commandId=input.commandId;
+            if(typeof commandId!=='string'||!uuid.test(commandId))throw new TypeError('A valid command identifier is required.');
+            commandId=commandId.toLowerCase();
+          }catch(error){return json({error:error.message},error instanceof RangeError?413:400);}
+        }
+        return env.CITIZENS.get(env.CITIZENS.idFromName(session.route)).fetch('https://citizen.internal/communications',{method:'POST',headers:authHeaders(session),body:JSON.stringify({action,commandId})});
       }
       if(request.method==='POST'&&['/api/account/prepare','/api/account/activate','/api/account/recover','/api/account/logout'].includes(pathname)){
         if(request.headers.get('origin')!==origin)return json({error:'Cross-origin requests are not accepted.'},403);

@@ -12,12 +12,12 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.14.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.15.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
   const response=await req('/health');
-  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3&&catalog.extensions?.length===3){health=payload;break;}}}
+  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3&&catalog.extensions?.length===4){health=payload;break;}}}
  }catch{}
  await sleep(2000);
 }
@@ -128,7 +128,7 @@ buyer=await action('medical-visit');assert.equal(buyer.cash,previous-6000);
 await reject('medical-visit');
 console.log('PASS simulated wellness visit, cash settlement, and eligibility guards');
 const expanded=await (await req('/api/world')).json();
-assert.deepEqual(expanded.extensions.map(x=>x.key).sort(),['justiceFamily','marketsGovernance','propertyWorld']);
+assert.deepEqual(expanded.extensions.map(x=>x.key).sort(),['justiceFamily','marketsGovernance','mobile','propertyWorld']);
 assert.ok(expanded.extensions.every(x=>x.sections.length));
 const extensionState=(await (await req('/api/citizen')).json()).citizen;
 const extensionMarket=await (await req('/api/market?city=brookfield')).json();
@@ -222,3 +222,50 @@ assert.equal((await (await req('/api/citizen')).json()).accountLocked,true);
 cookie=recoveredCookie;const recovered=(await (await req('/api/citizen')).json()).citizen;assert.equal(recovered.life.person.handle,protectedState.life.person.handle);assert.equal(recovered.trade.shipments.length,1);
 const logout=await req('/api/account/logout','POST',{});assert.equal(logout.status,200);assert.ok(logout.headers.get('set-cookie')?.includes('Max-Age=0'));assert.equal((await (await req('/api/citizen')).json()).accountLocked,true);
 console.log('PASS optional recovery activation, existing progress preserved, session rotation, logout and stale session rejection');
+// Live and local integration: isolated citizens in different countries use
+// prepaid phones, private messages and a fictional social account.
+const receiver=await req('/api/citizen','POST',{name:'Mobile Preview Receiver',cityId:'brookfield'},false);
+assert.equal(receiver.status,201);const receiverCookie=receiver.headers.get('set-cookie').split(';')[0];cookie=receiverCookie;
+assert.equal((await req('/api/communications')).status,403);
+let phoneCitizen=await action('mobile-buy-phone',{model:'basic'});
+assert.equal(phoneCitizen.cash,18100);
+phoneCitizen=await action('mobile-start-plan',{plan:'starter'});assert.equal(phoneCitizen.cash,16900);assert.equal(phoneCitizen.extensions.mobile.active,true);
+const receiverNumber=phoneCitizen.extensions.mobile.number;
+cookie=remoteCookie;
+phoneCitizen=await action('mobile-buy-phone',{model:'basic'});phoneCitizen=await action('mobile-start-plan',{plan:'starter'});
+const senderNumber=phoneCitizen.extensions.mobile.number;
+assert.ok(senderNumber!==receiverNumber);
+const readComms=async()=>{const r=await req('/api/communications');assert.equal(r.status,200);return (await r.json()).communications;};
+const communicate=async(action,extra={},requestId=crypto.randomUUID(),expected=200)=>{
+ await sleep(1100);
+ const result=await req('/api/communications','POST',{action,...extra,commandId:requestId});
+ const payload=await result.json();assert.equal(result.status,expected,action+': '+(payload.error??'unexpected status'));return payload;
+};
+assert.equal((await readComms()).number,senderNumber);
+const sms={number:receiverNumber,text:'FlowEarth preview connectivity check'},smsId=crypto.randomUUID();
+const sentSMS=await communicate('send-message',sms,smsId);assert.equal(sentSMS.communications.remainingMessages,59);
+const messageId=sentSMS.communications.messages[0].id;
+const duplicateSMS=await communicate('send-message',sms,smsId);assert.equal(duplicateSMS.replayed,true);assert.equal(duplicateSMS.communications.remainingMessages,59);
+assert.equal(duplicateSMS.communications.messages.length,1);
+cookie=receiverCookie;const incoming=await readComms();assert.equal(incoming.messages[0].id,messageId);assert.equal(incoming.unread,1);assert.equal(incoming.messages[0].sender,senderNumber);
+await communicate('read-message',{target:messageId});
+await communicate('save-contact',{number:senderNumber,alias:'Preview contact'});
+await communicate('message-privacy',{policy:'contacts'});
+cookie=remoteCookie;assert.ok((await readComms()).messages[0].readAt);
+assert.equal((await req('/api/communications','POST',{action:'send-message',...sms,commandId:crypto.randomUUID()},false)).status,401);
+assert.equal((await req('/api/communications','POST',{action:'send-message',...sms,commandId:crypto.randomUUID()},true,{Origin:'https://invalid.example'})).status,403);
+console.log('PASS ledger-funded smartphones, prepaid service, cross-country private messaging, read receipts, deduplication and auth');
+const suffix=crypto.randomUUID().slice(0,8),senderUser='smokea_'+suffix,receiverUser='smokeb_'+suffix;
+await communicate('create-profile',{username:senderUser,bio:'Synthetic preview account'});
+const posted=await communicate('publish-post',{text:'Synthetic preview post',visibility:'followers'});
+const postId=posted.communications.feed.find(p=>p.username===senderUser).id;
+cookie=receiverCookie;await communicate('create-profile',{username:receiverUser});
+assert.ok(!(await readComms()).feed.some(p=>p.id===postId));
+let follow=await communicate('follow',{username:senderUser});assert.ok(follow.communications.feed.some(p=>p.id===postId));
+const comment=await communicate('comment-post',{target:postId,text:'Synthetic preview comment'});
+assert.ok(comment.communications.feed.find(p=>p.id===postId).comments.some(c=>c.text==='Synthetic preview comment'));
+await communicate('like-post',{target:postId});
+await communicate('block-user',{username:senderUser});assert.ok(!(await readComms()).feed.some(p=>p.id===postId));
+cookie=remoteCookie;await communicate('send-message',sms,crypto.randomUUID(),409);
+await communicate('delete-post',{target:postId});
+console.log('PASS social accounts, followers-only posts, comments, likes, blocking and author deletion');
