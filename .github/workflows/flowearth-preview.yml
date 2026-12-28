@@ -1,4 +1,4 @@
-name: FlowEarth v0.18 isometric neighborhoods and persistent characters
+name: FlowEarth v0.18 isometric neighborhoods and persistent characters (CSP-safe browser checks)
 on:
   push:
     branches: [feat/cloudflare-sdk]

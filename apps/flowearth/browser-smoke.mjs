@@ -6,7 +6,7 @@ const base=process.argv[2],dir=process.env.FLOWEARTH_SCREENSHOTS;
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const context=await browser.newContext({viewport:{width:1360,height:960},deviceScaleFactor:1,ignoreHTTPSErrors:new URL(base).hostname==="127.0.0.1"});
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-const ready=async()=>{await page.waitForFunction(()=>!document.querySelector('#status')?.textContent.includes('Updating')&&!document.querySelector('#status')?.textContent.includes('Registering'));await page.waitForTimeout(1150);};
+const ready=async()=>{await page.locator('#status').filter({hasText:/Updating|Registering/}).waitFor({state:'hidden'});await page.waitForTimeout(1150);};
 const screen=async name=>{if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:join(dir,name+'.png'),fullPage:false});}};
 try{
  await page.goto(base,{waitUntil:'domcontentloaded'});
@@ -31,14 +31,14 @@ try{
  await page.locator('#street-landmarks').getByRole('button',{name:/Clothing shop/}).click();
  await page.getByText('You arrived. Select Enter.',{exact:true}).waitFor();
  await ready();await page.locator('#street-save').click();
- await page.waitForFunction(()=>document.getElementById('status').textContent==='Progress saved.');
+ await page.locator('#status').filter({hasText:'Progress saved.'}).waitFor({state:'visible'});
  await page.locator('#street-enter').click();
  await page.getByRole('heading',{name:'Character & wardrobe'}).waitFor();
  await page.locator('#avatar-skin').selectOption('olive');await page.locator('#avatar-hair').selectOption('wave');await page.locator('#avatar-hair-color').selectOption('silver');
- await ready();await page.locator('#avatar-style-form button[type=submit]').click();await page.waitForFunction(()=>document.getElementById('status').textContent==='Progress saved.');
+ await ready();await page.locator('#avatar-style-form button[type=submit]').click();await page.locator('#status').filter({hasText:'Progress saved.'}).waitFor({state:'visible'});
  const outfit=page.locator('.wardrobe-card').filter({hasText:'Denim casual'});
  await ready();page.once('dialog',d=>d.accept());await outfit.getByRole('button',{name:'Buy & wear'}).click();
- await page.getByText('Denim casual',{exact:true}).and(page.locator('#avatar-outfit-name')).waitFor();
+ await page.locator('#avatar-outfit-name').filter({hasText:'Denim casual'}).waitFor();
  await screen('desktop-character');
  await page.reload({waitUntil:'domcontentloaded'});await page.getByText('Welcome, Visual Preview Citizen',{exact:true}).waitFor();await ready();
  await page.locator('nav.section-nav [data-view="street"]').click();
@@ -58,11 +58,11 @@ try{
  await page.locator('section[data-panel="Phone shop & mobile service"] select').nth(1).selectOption('basic');
  await ready();page.once('dialog',dialog=>dialog.accept());await page.locator('section[data-panel="Phone shop & mobile service"] button[type=submit]').click();
  await page.getByText('Cedar One · No service',{exact:false}).count(); // verify actual persisted state via API below
- await page.waitForFunction(()=>document.getElementById('phone-info').textContent.includes('inactive'));
+ await page.locator('#phone-info').filter({hasText:'inactive'}).waitFor({state:'visible'});
  const shop=page.locator('section[data-panel="Phone shop & mobile service"]');
  await shop.locator('select').first().selectOption('mobile-start-plan');await shop.locator('select').nth(1).selectOption('starter');
  await ready();page.once('dialog',dialog=>dialog.accept());await shop.locator('button[type=submit]').click();
- await page.waitForFunction(()=>document.getElementById('phone-info').textContent.includes('Active until'));
+ await page.locator('#phone-info').filter({hasText:'Active until'}).waitFor({state:'visible'});
  await page.locator('[data-phone-tab="calls"]').click();
  await page.locator('#call-form').waitFor({state:'visible'});
  await screen('desktop-phone');
