@@ -1,4 +1,4 @@
-name: FlowEarth inter-city trade and account protection preview
+name: FlowEarth v0.14 inter-city trade and protected accounts preview
 on:
   push:
     branches: [feat/cloudflare-sdk]

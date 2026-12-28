@@ -212,11 +212,11 @@ export class Citizen extends DurableObject {
     }
     if(['/create','/action'].includes(path)&&request.method==='POST'){
       const input=await request.json();
-      if(path==='/action'&&input.action==='relocate')return this.relocate(input.destination);
-      if(path==='/action'&&input.action==='order-intercity')return this.orderTrade(input);
+      if(path==='/action'&&input.action==='relocate')return this.present(await this.relocate(input.destination));
+      if(path==='/action'&&input.action==='order-intercity')return this.present(await this.orderTrade(input));
       if(await this.ctx.storage.get('trade'))return json({error:'Order is processing. Refresh before taking another action.'},409);
       if(await this.ctx.storage.get('move'))return json({error:'Relocation is processing. Refresh before taking another action.'},409);
-      const result=await this.forward(path,input);return path==='/create'?this.present(result):result;
+      const result=await this.forward(path,input);return this.present(result);
     }
     return json({error:'Not found.'},404);
   }
