@@ -1,0 +1,22 @@
+name: FlowEarth v0.19 live verification
+on:
+  push:
+    branches: [feat/cloudflare-sdk]
+    paths: ['.github/workflows/flowearth-live-verification.yml']
+permissions:
+  contents: read
+concurrency:
+  group: flowearth-preview
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify deployed FlowEarth without redeploying
+        working-directory: apps/flowearth
+        run: node smoke.mjs https://flowearth-preview.zoeschlucas.workers.dev
