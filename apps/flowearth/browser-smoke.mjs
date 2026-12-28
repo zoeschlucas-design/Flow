@@ -4,7 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 const base=process.argv[2],dir=process.env.FLOWEARTH_SCREENSHOTS;
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
-const context=await browser.newContext({viewport:{width:1360,height:960},deviceScaleFactor:1});
+const context=await browser.newContext({viewport:{width:1360,height:960},deviceScaleFactor:1,ignoreHTTPSErrors:new URL(base).hostname==="127.0.0.1"});
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 const ready=async()=>{await page.waitForFunction(()=>!document.querySelector('#status')?.textContent.includes('Updating')&&!document.querySelector('#status')?.textContent.includes('Registering'));await page.waitForTimeout(1150);};
 const screen=async name=>{if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:join(dir,name+'.png'),fullPage:false});}};
@@ -15,6 +15,9 @@ try{
  await page.locator('#game:not([hidden])').waitFor();
  await page.getByText('Welcome, Visual Preview Citizen',{exact:true}).waitFor();
  await screen('desktop-life-hub');await ready();
+ const cookies=await context.cookies(base);
+ assert.ok(cookies.some(c=>c.name==='__Host-flowearth'&&c.secure&&c.httpOnly),'Browser did not retain the secure session cookie');
+ await page.reload({waitUntil:'domcontentloaded'});await page.getByText('Welcome, Visual Preview Citizen',{exact:true}).waitFor();await ready();
  await page.locator('nav.section-nav [data-view="world-map"]').click();
  await page.getByRole('button',{name:'Market',exact:true}).click();
  await page.locator('#map-mode').selectOption('walk');

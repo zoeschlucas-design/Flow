@@ -1,4 +1,4 @@
-name: FlowEarth v0.17 visual life hub, justice and communications preview (browser action intervals)
+name: FlowEarth v0.17 visual life hub, justice and communications preview (HTTPS browser session verification)
 on:
   push:
     branches: [feat/cloudflare-sdk]
@@ -38,14 +38,15 @@ jobs:
         working-directory: apps/flowearth
         shell: bash
         run: |
-          npx --no-install wrangler dev --local --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/flowearth-local.log" 2>&1 &
+          openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout "$RUNNER_TEMP/flowearth-local.key" -out "$RUNNER_TEMP/flowearth-local.crt" 2>/dev/null
+          npx --no-install wrangler dev --local --local-protocol https --https-key-path "$RUNNER_TEMP/flowearth-local.key" --https-cert-path "$RUNNER_TEMP/flowearth-local.crt" --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/flowearth-local.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          if ! node smoke.mjs http://127.0.0.1:8787; then
+          if ! NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/flowearth-local.crt" node smoke.mjs https://127.0.0.1:8787; then
             tail -n 80 "$RUNNER_TEMP/flowearth-local.log"
             exit 1
           fi
-          FLOWEARTH_SCREENSHOTS="$RUNNER_TEMP/flowearth-ui" node browser-smoke.mjs http://127.0.0.1:8787
+          FLOWEARTH_SCREENSHOTS="$RUNNER_TEMP/flowearth-ui" node browser-smoke.mjs https://127.0.0.1:8787
       - name: Save UI verification screenshots
         if: always()
         uses: actions/upload-artifact@v4
