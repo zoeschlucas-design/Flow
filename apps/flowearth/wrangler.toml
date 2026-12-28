@@ -27,3 +27,11 @@ class_name = "Communications"
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["Communications"]
+
+[[durable_objects.bindings]]
+name = "WORLD_GOVERNMENT"
+class_name = "WorldGovernment"
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["WorldGovernment"]

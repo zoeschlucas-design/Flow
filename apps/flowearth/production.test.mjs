@@ -1,0 +1,64 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {CityEconomy} from './economy.mjs';
+import {createCitizen,MAX_BALANCE,DAY} from './game.mjs';
+import {materialQuote} from './property-world.mjs';
+import {parseProductionAction,productionClosureBlock} from './production.mjs';
+const modules=Object.fromEntries(['work','rest','bank','raise','promotion','learning','pay','stat','benefits','assessment'].map(n=>[n,new WebAssembly.Module(readFileSync(new URL('./build/'+n+'.wasm',import.meta.url)))]));
+const start=1700000000000,a='a'.repeat(64),b='b'.repeat(64),c='c'.repeat(64);
+function fixture(){
+ const db=new DatabaseSync(':memory:'),e=new CityEconomy({exec:(q,...p)=>db.prepare(q).all(...p)},modules);
+ const txn=fn=>{db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(err){db.exec('ROLLBACK');throw err;}};
+ txn(()=>{e.init(start);for(const id of [a,b,c]){e.import(id,createCitizen('Production Tester','brookfield',start),start);e.settle(id,e.load(id),start);}});
+ const act=(id,input,at,newId=crypto.randomUUID())=>txn(()=>e.action(id,e.settle(id,e.load(id),at),parseProductionAction(input)??input,at,newId));
+ const settle=(id,at)=>txn(()=>e.settle(id,e.load(id),at));
+ const factory=crypto.randomUUID(),shop=crypto.randomUUID();
+ assert.equal(act(a,{action:'found-business',name:'Test Factory',industry:'manufacturing',amount:10000},start+1000,factory).status,200);
+ assert.equal(act(b,{action:'found-business',name:'Test Retailer',industry:'retail',amount:10000},start+1000,shop).status,200);
+ return {e,txn,act,settle,factory,shop};
+}
+test('finite raw stock, owner authorization, payroll-protected utilities, delayed manufacturing, wholesale and real retail sale conserve money',()=>{
+ const {e,act,settle,factory,shop}=fixture();
+ const q=materialQuote(e,'brookfield',start+2000),before=e.balance('business:'+factory);
+ assert.equal(act(b,{action:'production-buy-materials',businessId:factory,quantity:1},start+2000).status,409);
+ const bought=act(a,{action:'production-buy-materials',businessId:factory,quantity:1},start+2000);assert.equal(bought.status,200,bought.error);
+ assert.equal(e.balance('business:'+factory),before-q.price);assert.equal(materialQuote(e,'brookfield',start+2000).stock,q.stock-1);
+ assert.match(productionClosureBlock(e,factory),/Finish/);
+ assert.equal(act(a,{action:'production-start',businessId:factory,quantity:2},start+3000).status,409);
+ const run=act(a,{action:'production-start',businessId:factory,quantity:1},start+4000);assert.equal(run.status,200,run.error);
+ assert.equal(e.balance('factory-utilities'),600);
+ const due=run.citizen.extensions.production.batches[0].due;assert.equal(due,start+4000+5*3600000);
+ assert.equal(e.nextDue(),due);assert.equal(e.businessList(a)[0].stock,0);
+ assert.equal(act(a,{action:'business-close',businessId:factory},start+5000).status,409);
+ settle(a,due-1);assert.equal(e.businessList(a)[0].stock,0);
+ settle(a,due);settle(a,due+1000);assert.equal(e.businessList(a)[0].stock,4);
+ assert.equal(act(a,{action:'production-set-wholesale',businessId:factory,price:1200},due+2000).status,200);
+ const quote=e.market('brookfield',due+2000).extensions.production.wholesale[0];assert.equal(quote.price,1200);
+ const seller=e.balance('business:'+factory),buyer=e.balance('business:'+shop);
+ assert.equal(act(b,{action:'production-buy-components',businessId:shop,supplierId:factory,quantity:1,price:1199},due+3000).status,409);
+ const trade=act(b,{action:'production-buy-components',businessId:shop,supplierId:factory,quantity:1,price:1200},due+4000);assert.equal(trade.status,200,trade.error);
+ assert.equal(e.balance('business:'+factory),seller+1200);assert.equal(e.balance('business:'+shop),buyer-1200);assert.equal(e.businessList(a)[0].stock,3);
+ assert.equal(trade.citizen.extensions.production.companies[0].components,1);
+ const assembly=act(b,{action:'production-start',businessId:shop,quantity:1},due+5000);assert.equal(assembly.status,200,assembly.error);
+ const arrived=assembly.citizen.extensions.production.batches[0].due;settle(b,arrived);settle(b,arrived);assert.equal(e.businessList(b)[0].stock,4);
+ const customer=act(c,{action:'buy-goods',businessId:shop,quantity:1,price:e.businessList(b)[0].price},arrived+1000);
+ assert.equal(customer.status,200,customer.error);assert.equal(customer.citizen.life.inventory.retail,1);assert.equal(e.businessList(b)[0].stock,3);
+ assert.equal(e.one('SELECT SUM(balance) AS n FROM accounts').n,MAX_BALANCE);
+});
+test('input disposal allows closure; a full storefront delays delivery without duplicating finished stock',()=>{
+ const {e,txn,act,settle,factory}=fixture();
+ assert.equal(act(a,{action:'production-buy-materials',businessId:factory,quantity:1},start+2000).status,200);
+ assert.equal(act(a,{action:'business-close',businessId:factory},start+3000).status,409);
+ assert.equal(act(a,{action:'production-discard-inputs',businessId:factory},start+4000).status,200);
+ assert.equal(act(a,{action:'production-buy-materials',businessId:factory,quantity:1},start+5000).status,200);
+ const run=act(a,{action:'production-start',businessId:factory,quantity:1},start+6000);assert.equal(run.status,200);
+ const due=run.citizen.extensions.production.batches[0].due;
+ // Test stock saturation independently of procurement affordability.
+ txn(()=>e.exec('INSERT INTO storefronts VALUES (?,?,?)',factory,9999,2400));
+ settle(a,due);assert.equal(e.businessList(a)[0].stock,9999);assert.equal(e.load(a).production[0].due,due+DAY);
+ txn(()=>e.exec('UPDATE storefronts SET stock=9995 WHERE business=?',factory));
+ settle(a,due+DAY);settle(a,due+DAY+1000);assert.equal(e.businessList(a)[0].stock,9999);assert.equal(e.load(a).production.length,0);
+ assert.equal(e.one('SELECT SUM(balance) AS n FROM accounts').n,MAX_BALANCE);
+});

@@ -283,9 +283,11 @@ export function lifeAction(e,id,c,a,now,newId){
  }else if(action==='apply-residency'){
   const origin=CITIES.find(x=>x.id===c.cityId),dest=CITIES.find(x=>x.id===a.destination);
   if(!dest||dest.id===origin.id||l.permit)return fail('Choose another city and resolve your existing application.');
-  const foreign=origin.country!==dest.country,fee=foreign?7500:2500;
+  const foreign=origin.country!==dest.country,terms=a.residencyTerms;
+  if(terms&&(terms.from!==origin.id||terms.to!==dest.id||terms.foreign!==foreign||!int(terms.fee,0,12500)||!int(terms.days,1,5)))return fail('Residency terms changed. Refresh and try again.');
+  const fee=terms?.fee??(foreign?7500:2500),days=terms?.days??(foreign?3:1);
   if(!transferCash(e,id,next,TREASURY,fee,now,'residency application fee'))return fail('Insufficient cash for the residency application fee.');
-  l.permit={destination:dest.id,appliedAt:now,readyAt:now+(foreign?3:1)*DAY,foreign,fee};message='Residency application submitted. Eligibility becomes available after the processing period.';
+  l.permit={destination:dest.id,appliedAt:now,readyAt:now+days*DAY,foreign,fee,policy:terms?.policy??'standard',treaty:terms?.treaty??false};message='Residency application submitted. Eligibility becomes available after the processing period.';
  }else if(action==='cancel-residency'){
   if(!l.permit)return fail('No residency application exists.');
   l.permit=null;message='Residency application cancelled; the filing fee is nonrefundable.';

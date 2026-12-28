@@ -441,7 +441,7 @@ test('extension initialization is idempotent and prior snapshots receive only sa
  const {economy:e,txn}=cityStore();const capital=e.balance('opening-reserve'),count=e.one('SELECT COUNT(*) AS n FROM journal').n;
  txn(()=>e.init(start+DAY));assert.equal(e.balance('opening-reserve'),capital);assert.equal(e.one('SELECT COUNT(*) AS n FROM journal').n,count);
  txn(()=>e.import(alice,citizen(),start));const view=e.public(e.load(alice),alice,start);const market=e.market('brookfield',start);
- assert.deepEqual(Object.keys(view.extensions).sort(),['justiceFamily','marketsGovernance','mobile','propertyWorld']);
+ assert.deepEqual(Object.keys(view.extensions).sort(),['justiceFamily','marketsGovernance','mobile','production','propertyWorld']);
  for(const key of Object.keys(view.extensions)){assert.equal(view[key],undefined);assert.ok(market.extensions[key]);}
  assert.equal(e.extensionMoveBlock(alice,e.load(alice),start),null);
  assert.equal(totalInCity(e),100000000000);

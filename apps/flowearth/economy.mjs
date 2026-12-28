@@ -1,3 +1,4 @@
+import {productionClosureBlock} from './production.mjs';
 import {initTrade,settleTrade,nextTradeDue,tradePublic,tradeMoveBlock} from './trade.mjs';
 import {extensions} from './extensions.mjs';
 import {initFinance,settleFinance,nextFinanceDue,financePublic,isFinanceAction,financeAction,LENDERS} from './finance.mjs';
@@ -166,12 +167,13 @@ export class CityEconomy{
     terminated.lastTermination.previousWeeklyGross=this.weeklyGross(employee,false);
     this.save(row.id,terminated,now);
    }else if(a.action==='business-close'){
+    const productionBlock=productionClosureBlock(this,b.id);if(productionBlock)return fail(productionBlock);
     if(this.employees(b.id)>0)return fail('All employment must end before closing a company.');
     if((this.one('SELECT stock FROM storefronts WHERE business=?',b.id)?.stock??0)>0)return fail('Sell your remaining stock before closing the company.');
     const remaining=this.balance(company(b.id));
     if(c.cash+remaining>MAX_BALANCE||!this.canTransfer(company(b.id),wallet(id),remaining))return fail('Personal balance limit reached.');
     this.transfer(company(b.id),wallet(id),remaining,now,'business dissolution');result.cash+=remaining;
-    this.exec('DELETE FROM storefronts WHERE business=?',b.id);this.exec('DELETE FROM businesses WHERE id=?',b.id);
+    this.exec('DELETE FROM storefronts WHERE business=?',b.id);this.exec('DELETE FROM production_inputs WHERE business=?',b.id);this.exec('DELETE FROM businesses WHERE id=?',b.id);
    }else if(a.action==='business-hiring'){
     if(a.positions<this.employees(b.id))return fail('Total positions cannot be less than current employees.');
     this.exec('UPDATE businesses SET positions=? WHERE id=?',a.positions,b.id);
@@ -189,7 +191,7 @@ export class CityEconomy{
  }
  execute(id,c,a,now,newId,requestId=null){
   if(!requestId)return this.action(id,c,a,now,newId);
-  const command=JSON.stringify(a);
+  const command=JSON.stringify(a.action==='apply-residency'?{...a,residencyTerms:undefined}:a);
   const receipt=this.one('SELECT command,status,error FROM command_receipts WHERE citizen=? AND request=?',id,requestId);
   if(receipt){
    if(receipt.command!==command)return {status:409,error:'This request identifier was already used for another command.',citizen:this.public(c,id,now)};

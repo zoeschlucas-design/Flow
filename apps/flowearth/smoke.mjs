@@ -12,12 +12,12 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.15.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.16.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
   const response=await req('/health');
-  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3&&catalog.extensions?.length===4){health=payload;break;}}}
+  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3&&catalog.extensions?.length===5){health=payload;break;}}}
  }catch{}
  await sleep(2000);
 }
@@ -128,7 +128,7 @@ buyer=await action('medical-visit');assert.equal(buyer.cash,previous-6000);
 await reject('medical-visit');
 console.log('PASS simulated wellness visit, cash settlement, and eligibility guards');
 const expanded=await (await req('/api/world')).json();
-assert.deepEqual(expanded.extensions.map(x=>x.key).sort(),['justiceFamily','marketsGovernance','mobile','propertyWorld']);
+assert.deepEqual(expanded.extensions.map(x=>x.key).sort(),['justiceFamily','marketsGovernance','mobile','production','propertyWorld']);
 assert.ok(expanded.extensions.every(x=>x.sections.length));
 const extensionState=(await (await req('/api/citizen')).json()).citizen;
 const extensionMarket=await (await req('/api/market?city=brookfield')).json();
@@ -269,3 +269,48 @@ await communicate('block-user',{username:senderUser});assert.ok(!(await readComm
 cookie=remoteCookie;await communicate('send-message',sms,crypto.randomUUID(),409);
 await communicate('delete-post',{target:postId});
 console.log('PASS social accounts, followers-only posts, comments, likes, blocking and author deletion');
+// The cross-city government is shared by real players. Live checks only read
+// registries and reject unauthorized writes. Local checks can open test ballots.
+cookie=remoteCookie;
+const civicResponse=await req('/api/government');assert.equal(civicResponse.status,200);
+const gov=(await civicResponse.json()).government;
+assert.equal(gov.jurisdictions.length,6);assert.ok(gov.jurisdictions.find(j=>j.id==='country:Southland').eligible);assert.ok(!gov.jurisdictions.find(j=>j.id==='country:Northland').eligible);
+const residency=await req('/api/residency-terms?from=brookfield&to=fairview');assert.equal(residency.status,200);assert.ok((await residency.json()).terms.fee>=0);
+assert.equal((await req('/api/government','GET',undefined,false)).status,401);
+const unauthorizedCivic={action:'wg-call-election',scope:'country:Northland',commandId:crypto.randomUUID()};
+assert.equal((await req('/api/government','POST',unauthorizedCivic)).status,409);
+assert.equal((await req('/api/government','POST',unauthorizedCivic,true,{Origin:'https://invalid.example'})).status,403);
+if(['localhost','127.0.0.1'].includes(base.hostname)){
+ cookie=firstCookie;
+ const election=await req('/api/government','POST',{action:'wg-call-election',scope:'state:Northland:Westridge',commandId:crypto.randomUUID()});
+ assert.equal(election.status,200);const ballot=(await election.json()).government.ballots.find(b=>b.scope==='state:Northland:Westridge'&&b.kind==='election');assert.ok(ballot);
+ const newVoter=await req('/api/citizen','POST',{name:'Regional Preview Voter',cityId:'millhaven'},false);assert.equal(newVoter.status,201);cookie=newVoter.headers.get('set-cookie').split(';')[0];
+ const shared=(await (await req('/api/government')).json()).government.ballots.find(b=>b.id===ballot.id);assert.ok(shared?.eligible);
+ const nomination=await req('/api/government','POST',{action:'wg-nominate',ballot:ballot.id,commandId:crypto.randomUUID()});assert.equal(nomination.status,200);
+ cookie=firstCookie;const candidates=(await (await req('/api/government')).json()).government.ballots.find(b=>b.id===ballot.id).candidates;
+ assert.equal(candidates[0].name,'Regional Preview Voter');assert.equal((await req('/api/government','POST',{action:'wg-vote',ballot:ballot.id,choice:candidates[0].handle,commandId:crypto.randomUUID()})).status,409);
+ console.log('PASS actual cross-city election registry and nominations; voting-window enforcement');
+}
+console.log('PASS national/state jurisdiction registry, residency terms and authenticated electorate boundaries');
+// Two synthetic companies share a local B2B component sale, then close cleanly.
+const factoryRegistration=await req('/api/citizen','POST',{name:'Factory Preview Owner',cityId:'millhaven'},false);assert.equal(factoryRegistration.status,201);
+const factoryCookie=factoryRegistration.headers.get('set-cookie').split(';')[0];cookie=factoryCookie;
+const factoryState=await action('found-business',{name:'Factory Smoke '+crypto.randomUUID().slice(0,8),industry:'manufacturing',amount:10000});
+const factoryId=factoryState.businesses[0].id;
+let raw=await action('production-buy-materials',{businessId:factoryId,quantity:1});
+assert.equal(raw.extensions.production.companies[0].raw,1);assert.ok(raw.businesses[0].balance<10000);
+if(['localhost','127.0.0.1'].includes(base.hostname)){
+ const queued=await action('production-start',{businessId:factoryId,quantity:1});assert.equal(queued.extensions.production.batches[0].status,'queued');assert.equal(queued.businesses[0].stock,0);
+}else await action('production-discard-inputs',{businessId:factoryId});
+await action('stock-business',{businessId:factoryId,quantity:1});
+const offerCompany=await action('production-set-wholesale',{businessId:factoryId,price:1200});const factoryBalance=offerCompany.businesses[0].balance;
+const shopRegistration=await req('/api/citizen','POST',{name:'Assembly Preview Owner',cityId:'millhaven'},false);assert.equal(shopRegistration.status,201);cookie=shopRegistration.headers.get('set-cookie').split(';')[0];
+const shopState=await action('found-business',{name:'Assembly Smoke '+crypto.randomUUID().slice(0,8),industry:'retail',amount:10000});const shopId=shopState.businesses[0].id;
+const wholesale=(await (await req('/api/market?city=millhaven')).json()).extensions.production.wholesale.find(x=>x.id===factoryId);assert.equal(wholesale.price,1200);
+await reject('production-buy-components',{businessId:shopId,supplierId:factoryId,quantity:1,price:1100});
+const assembly=await action('production-buy-components',{businessId:shopId,supplierId:factoryId,quantity:1,price:1200});assert.equal(assembly.extensions.production.companies[0].components,1);assert.equal(assembly.businesses[0].balance,8800);
+await action('production-discard-inputs',{businessId:shopId});await action('business-close',{businessId:shopId});
+cookie=factoryCookie;
+const sold=(await (await req('/api/citizen')).json()).citizen;assert.equal(sold.businesses[0].balance,factoryBalance+1200);assert.equal(sold.businesses[0].stock,0);
+if(!['localhost','127.0.0.1'].includes(base.hostname))await action('business-close',{businessId:factoryId});
+console.log('PASS finite factory material procurement, quoted business-to-business sale, inventory and company-ledger settlement');

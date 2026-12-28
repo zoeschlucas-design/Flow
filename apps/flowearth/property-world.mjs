@@ -35,7 +35,8 @@ const PRODUCTS=Object.freeze([
  {id:'fuel',name:'Fuel (litre)',base:115,capacity:1000,replenish:170,industry:null},
  {id:'food',name:'Prepared meals',base:780,capacity:500,replenish:65,industry:'hospitality'},
  {id:'supplies',name:'Household supplies',base:1120,capacity:350,replenish:45,industry:'retail'},
- {id:'materials',name:'Maintenance materials',base:2400,capacity:250,replenish:30,industry:null}
+ {id:'materials',name:'Maintenance materials',base:2400,capacity:250,replenish:30,industry:null},
+ {id:'raw-materials',name:'Industrial raw materials',base:2400,capacity:300,replenish:40,industry:null}
 ]);
 const PROJECTS=Object.freeze([
  {id:'transit',name:'Public transport routes',cost:140000},
@@ -100,6 +101,14 @@ function projectedSupply(e,cityId,p,now){
  return {id:p.id,name:p.name,stock,lastDay:Math.max(last,today),capacity:p.capacity,price,bid:Math.floor(price*65/100)};
 }
 function stockWrite(e,p,stock){e.exec('INSERT INTO pw_supply(product,stock,day) VALUES (?,?,?) ON CONFLICT(product) DO UPDATE SET stock=excluded.stock,day=excluded.day',p.id,stock,p.lastDay);}
+// Company procurement shares the same finite material stock and supplier
+// ledger as housing, city restocking and other commerce.
+export function materialQuote(e,cityId,now){return projectedSupply(e,cityId,PRODUCTS.find(p=>p.id==='raw-materials'),now);}
+export function procureMaterials(e,cityId,businessId,quantity,now){
+ const q=materialQuote(e,cityId,now),cost=q.price*quantity,from=company(businessId);
+ if(q.stock<quantity||!e.canTransfer(from,SUPPLY,cost)||e.balance(from)-cost<e.payrollBuffer(businessId))return null;
+ e.transfer(from,SUPPLY,cost,now,'factory raw material procurement');stockWrite(e,q,q.stock-quantity);return cost;
+}
 export function initPropertyWorld(e,now){
  e.exec("CREATE TABLE IF NOT EXISTS pw_assets(id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('property','vehicle')),type TEXT NOT NULL,owner TEXT NOT NULL,acquired INTEGER NOT NULL)");
  e.exec('CREATE INDEX IF NOT EXISTS pw_assets_kind ON pw_assets(kind,type)');
