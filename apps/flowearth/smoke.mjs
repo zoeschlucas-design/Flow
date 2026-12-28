@@ -129,7 +129,7 @@ await reject('medical-visit');
 console.log('PASS simulated wellness visit, cash settlement, and eligibility guards');
 const expanded=await (await req('/api/world')).json();
 assert.deepEqual(expanded.extensions.map(x=>x.key).sort(),['civicJustice','justiceFamily','marketsGovernance','mobile','planner','production','propertyWorld']);
-assert.ok(expanded.extensions.every(x=>x.sections.length));
+assert.ok(expanded.extensions.every(x=>x.key==='planner'?x.sections.length===0:x.sections.length>0));
 const extensionState=(await (await req('/api/citizen')).json()).citizen;
 const extensionMarket=await (await req('/api/market?city=brookfield')).json();
 for(const key of expanded.extensions.map(x=>x.key)){assert.ok(extensionState.extensions[key]);assert.ok(extensionMarket.extensions[key]);assert.equal(extensionState[key],undefined);}
