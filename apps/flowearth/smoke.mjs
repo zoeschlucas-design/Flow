@@ -288,7 +288,7 @@ if(['localhost','127.0.0.1'].includes(base.hostname)){
  const shared=(await (await req('/api/government')).json()).government.ballots.find(b=>b.id===ballot.id);assert.ok(shared?.eligible);
  const nomination=await req('/api/government','POST',{action:'wg-nominate',ballot:ballot.id,commandId:crypto.randomUUID()});assert.equal(nomination.status,200);
  cookie=firstCookie;const candidates=(await (await req('/api/government')).json()).government.ballots.find(b=>b.id===ballot.id).candidates;
- assert.equal(candidates[0].name,'Regional Preview Voter');assert.equal((await req('/api/government','POST',{action:'wg-vote',ballot:ballot.id,choice:candidates[0].handle,commandId:crypto.randomUUID()})).status,409);
+ assert.equal(candidates[0].name,'Regional Preview Voter');await sleep(1100);assert.equal((await req('/api/government','POST',{action:'wg-vote',ballot:ballot.id,choice:candidates[0].handle,commandId:crypto.randomUUID()})).status,409);
  console.log('PASS actual cross-city election registry and nominations; voting-window enforcement');
 }
 console.log('PASS national/state jurisdiction registry, residency terms and authenticated electorate boundaries');

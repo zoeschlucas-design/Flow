@@ -1,4 +1,4 @@
-name: FlowEarth v0.16 federated government and manufacturing preview
+name: FlowEarth v0.16 federated government and manufacturing preview (paced smoke tests)
 on:
   push:
     branches: [feat/cloudflare-sdk]
