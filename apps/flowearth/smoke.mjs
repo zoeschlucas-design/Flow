@@ -12,12 +12,12 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.17.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.18.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
   const response=await req('/health');
-  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3&&catalog.extensions?.length===7){health=payload;break;}}}
+  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3&&catalog.extensions?.length===8){health=payload;break;}}}
  }catch{}
  await sleep(2000);
 }
@@ -128,12 +128,12 @@ buyer=await action('medical-visit');assert.equal(buyer.cash,previous-6000);
 await reject('medical-visit');
 console.log('PASS simulated wellness visit, cash settlement, and eligibility guards');
 const expanded=await (await req('/api/world')).json();
-assert.deepEqual(expanded.extensions.map(x=>x.key).sort(),['civicJustice','justiceFamily','marketsGovernance','mobile','planner','production','propertyWorld']);
-assert.ok(expanded.extensions.every(x=>x.key==='planner'?x.sections.length===0:x.sections.length>0));
+assert.deepEqual(expanded.extensions.map(x=>x.key).sort(),['civicJustice','exploration','justiceFamily','marketsGovernance','mobile','planner','production','propertyWorld']);
+assert.ok(expanded.extensions.every(x=>['planner','exploration'].includes(x.key)?x.sections.length===0:x.sections.length>0));
 const extensionState=(await (await req('/api/citizen')).json()).citizen;
 const extensionMarket=await (await req('/api/market?city=brookfield')).json();
 for(const key of expanded.extensions.map(x=>x.key)){assert.ok(extensionState.extensions[key]);assert.ok(extensionMarket.extensions[key]);assert.equal(extensionState[key],undefined);}
-console.log('PASS six-system catalogs, private/public state boundaries and city-local market integration');
+console.log('PASS eight-system catalogs, private/public state boundaries and city-local market integration');
 
 
 
@@ -338,3 +338,17 @@ cookie=factoryCookie;
 const sold=(await (await req('/api/citizen')).json()).citizen;assert.equal(sold.businesses[0].balance,factoryBalance+1200);assert.equal(sold.businesses[0].stock,0);
 if(!['localhost','127.0.0.1'].includes(base.hostname))await action('business-close',{businessId:factoryId});
 console.log('PASS finite factory material procurement, quoted business-to-business sale, inventory and company-ledger settlement');
+
+// Character customization and position checkpoints use authoritative state.
+const wardrobeBefore=(await (await req('/api/citizen')).json()).citizen;
+const dressed=await action('avatar-style',{skin:'olive',hair:'wave',hairColor:'black'});
+assert.deepEqual(dressed.extensions.exploration.avatar,{skin:'olive',hair:'wave',hairColor:'black',outfit:wardrobeBefore.extensions.exploration.avatar.outfit});
+const purchased=await action('avatar-buy',{outfit:'weekend'});assert.equal(purchased.cash,dressed.cash-2400);assert.equal(purchased.extensions.exploration.avatar.outfit,'weekend');
+const district=dressed.extensions.propertyWorld.location;
+const checkpoint=await action('street-save',{district,x:3,y:2});
+assert.deepEqual(checkpoint.extensions.exploration.checkpoint,{city:checkpoint.cityId,district,x:3,y:2});
+await reject('avatar-equip',{outfit:'formal'});
+const persisted=(await (await req('/api/citizen')).json()).citizen;
+assert.equal(persisted.extensions.exploration.avatar.hair,'wave');assert.ok(persisted.extensions.exploration.wardrobe.includes('weekend'));
+assert.equal(persisted.extensions.exploration.checkpoint.y,2);
+console.log('PASS persistent character style and authoritative district checkpoint');

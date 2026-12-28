@@ -1,7 +1,6 @@
-// A pure calendar projection. The browser receives this exact function with
-// the portal and tests exercise the same implementation. Dates derive from
-// authoritative citizen/market state; future user appointments are persisted.
-export function buildAgenda(state,market,civic,communications){
+// Keep the browser source literal: bundlers may inject dependency helpers
+// into function.toString() output. The tests execute this exact script.
+export const agendaSource=String.raw`function buildAgenda(state,market,civic,communications){
  if(!state)return [];
  const now=state.serverNow,day=86400000,out=[];
  const add=(key,title,at,area,kind,detail='',panel='')=>{
@@ -38,3 +37,4 @@ export function buildAgenda(state,market,civic,communications){
  for(const a of x.planner?.appointments??[])add('appointment-'+a.id,a.title,a.at,'calendar','personal','Personal appointment');
  const keys=new Set();return out.sort((a,b)=>a.at-b.at||a.key.localeCompare(b.key)).filter(a=>{if(keys.has(a.key))return false;keys.add(a.key);return true;}).slice(0,150);
 }
+`;

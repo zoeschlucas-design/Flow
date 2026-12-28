@@ -1,4 +1,4 @@
-name: FlowEarth v0.17 visual life hub, justice and communications preview (HTTPS browser session verification)
+name: FlowEarth v0.18 isometric neighborhoods and persistent characters
 on:
   push:
     branches: [feat/cloudflare-sdk]
@@ -42,16 +42,29 @@ jobs:
           npx --no-install wrangler dev --local --local-protocol https --https-key-path "$RUNNER_TEMP/flowearth-local.key" --https-cert-path "$RUNNER_TEMP/flowearth-local.crt" --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/flowearth-local.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          if ! NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/flowearth-local.crt" node smoke.mjs https://127.0.0.1:8787; then
+          # Fail fast on the browser infrastructure before running the longer API suite.
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail --max-time 2 --cacert "$RUNNER_TEMP/flowearth-local.crt" https://127.0.0.1:8787/health >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
             tail -n 80 "$RUNNER_TEMP/flowearth-local.log"
             exit 1
           fi
           FLOWEARTH_SCREENSHOTS="$RUNNER_TEMP/flowearth-ui" node browser-smoke.mjs https://127.0.0.1:8787
+          if ! NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/flowearth-local.crt" node smoke.mjs https://127.0.0.1:8787; then
+            tail -n 80 "$RUNNER_TEMP/flowearth-local.log"
+            exit 1
+          fi
       - name: Save UI verification screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: flowearth-v017-ui-verification
+          name: flowearth-v018-ui-verification
           path: ${{ runner.temp }}/flowearth-ui
           if-no-files-found: ignore
       - name: Verify current preview version and existing workers.dev subdomain

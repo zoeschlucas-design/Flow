@@ -7,6 +7,7 @@ import * as mobile from './mobile.mjs';
 import * as production from './production.mjs';
 import * as civicJustice from './civic-justice.mjs';
 import * as planner from './planner.mjs';
+import * as exploration from './exploration.mjs';
 
 const register=(key,prefix,m)=>Object.freeze({
  key, init:m['init'+prefix], settle:m['settle'+prefix], nextDue:m['next'+prefix+'Due'],
@@ -20,7 +21,8 @@ export const extensions=Object.freeze([
  register('mobile','Mobile',mobile),
  register('production','Production',production),
  register('civicJustice','CivicJustice',civicJustice),
- register('planner','Planner',planner)
+ register('planner','Planner',planner),
+ register('exploration','Exploration',exploration)
 ]);
 for(const layer of extensions){
  for(const name of ['init','settle','nextDue','public','market','parse','has','action','moveBlock']){

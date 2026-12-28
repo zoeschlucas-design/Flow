@@ -24,6 +24,29 @@ try{
  await page.locator('#map-go').click();
  await page.getByText('You are at Market',{exact:true}).waitFor({timeout:15000});
  await screen('desktop-map');
+ await page.locator('nav.section-nav [data-view="street"]').click();
+ await page.getByRole('heading',{name:'Market district',exact:true}).waitFor();
+ assert.ok(await page.locator('#street-canvas').evaluate(c=>{const ctx=c.getContext('2d');return new Set(Array.from(ctx.getImageData(200,100,500,300).data).filter((_,i)=>i%4===0)).size>20;}),'Street scene is not drawn');
+ await screen('desktop-street');
+ await page.locator('#street-landmarks').getByRole('button',{name:/Clothing shop/}).click();
+ await page.getByText('You arrived. Select Enter.',{exact:true}).waitFor();
+ await ready();await page.locator('#street-save').click();
+ await page.waitForFunction(()=>document.getElementById('status').textContent==='Progress saved.');
+ await page.locator('#street-enter').click();
+ await page.getByRole('heading',{name:'Character & wardrobe'}).waitFor();
+ await page.locator('#avatar-skin').selectOption('olive');await page.locator('#avatar-hair').selectOption('wave');await page.locator('#avatar-hair-color').selectOption('silver');
+ await ready();await page.locator('#avatar-style-form button[type=submit]').click();await page.waitForFunction(()=>document.getElementById('status').textContent==='Progress saved.');
+ const outfit=page.locator('.wardrobe-card').filter({hasText:'Denim casual'});
+ await ready();page.once('dialog',d=>d.accept());await outfit.getByRole('button',{name:'Buy & wear'}).click();
+ await page.getByText('Denim casual',{exact:true}).and(page.locator('#avatar-outfit-name')).waitFor();
+ await screen('desktop-character');
+ await page.reload({waitUntil:'domcontentloaded'});await page.getByText('Welcome, Visual Preview Citizen',{exact:true}).waitFor();await ready();
+ await page.locator('nav.section-nav [data-view="street"]').click();
+ assert.equal(await page.locator('#avatar-hair').inputValue(),'wave');assert.equal(await page.locator('#avatar-hair-color').inputValue(),'silver');
+ assert.equal(await page.locator('#street-position').textContent(),'Position 5,2');
+ const persisted=await page.evaluate(async()=>{const r=await fetch('/api/citizen');const v=(await r.json()).citizen;return {avatar:v.extensions.exploration.avatar,wardrobe:v.extensions.exploration.wardrobe,checkpoint:v.extensions.exploration.checkpoint};});
+ assert.equal(persisted.avatar.outfit,'denim');assert.ok(persisted.wardrobe.includes('denim'));assert.equal(persisted.checkpoint.district,'market');
+
  await page.locator('nav.section-nav [data-view="calendar"]').click();
  const d=new Date(Date.now()+86400000);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());
  await page.locator('#appointment-title').fill('Test appointment');
@@ -47,11 +70,15 @@ try{
  await page.setViewportSize({width:390,height:844});
  await page.locator('nav.mobile-dock [data-view="overview"]').click();await noOverflow();await screen('mobile-life-hub');
  await page.locator('nav.mobile-dock [data-view="world-map"]').click();await noOverflow();await screen('mobile-map');
+ await page.locator('nav.mobile-dock [data-view="street"]').click();await noOverflow();await screen('mobile-street');
+ await page.locator('#street-canvas').focus();await page.keyboard.press('ArrowDown');
+ assert.equal(await page.locator('#street-position').textContent(),'Position 5,3');
+ await page.locator('#service-tabs').getByRole('button',{name:'Character & wardrobe'}).click();await noOverflow();await screen('mobile-character');
  await page.locator('nav.mobile-dock [data-view="phone"]').click();await noOverflow();await screen('mobile-phone');
  await page.locator('nav.mobile-dock [data-view="services"]').click();
  await page.locator('.service-app-grid [data-focus="Employer payroll app"]').click();
  assert.equal(await page.locator('section[data-panel="Employment"]').isVisible(),false);
  assert.equal(await page.locator('section[data-panel="Employer payroll app"]').isVisible(),true);
  await noOverflow();await screen('mobile-payroll');
- assert.deepEqual(errors,[]);console.log('PASS desktop and 390px browser UI: navigation, actual map travel, calendar appointment, purchased phone, calls, focused payroll and no horizontal overflow');
+ assert.deepEqual(errors,[]);console.log('PASS desktop and 390px browser UI: session, actual map travel, isometric walk, saved checkpoint, purchased clothing and persisted appearance, calendar, phone, focused payroll and no overflow');
 }catch(error){console.error('Current browser status:',await page.locator('#status').textContent(),'Error:',await page.locator('#error').textContent());await screen('browser-failure');throw error;}finally{await browser.close();}

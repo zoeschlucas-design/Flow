@@ -5,7 +5,9 @@ import {readFileSync} from 'node:fs';
 import {CityEconomy} from './economy.mjs';
 import {createCitizen,DAY} from './game.mjs';
 import {parsePlannerAction} from './planner.mjs';
-import {buildAgenda} from './agenda.mjs';
+import {agendaSource} from './agenda.mjs';
+import vm from 'node:vm';
+const buildAgenda=vm.runInNewContext(agendaSource+'\nbuildAgenda');
 const modules=Object.fromEntries(['work','rest','bank','raise','promotion','learning','pay','stat','benefits','assessment'].map(name=>[name,new WebAssembly.Module(readFileSync(new URL('./build/'+name+'.wasm',import.meta.url)))]));
 test('personal appointments are persisted and private and reminders derive from actual dates',()=>{
  const db=new DatabaseSync(':memory:'),e=new CityEconomy({exec:(q,...a)=>db.prepare(q).all(...a)},modules),now=1700000000000,id='a'.repeat(64),other='b'.repeat(64);
