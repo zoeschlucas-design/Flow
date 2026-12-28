@@ -1,4 +1,4 @@
-name: FlowEarth v0.17 visual life hub, justice and communications preview (visual planner catalog)
+name: FlowEarth v0.17 visual life hub, justice and communications preview (browser action intervals)
 on:
   push:
     branches: [feat/cloudflare-sdk]

@@ -6,6 +6,7 @@ const base=process.argv[2],dir=process.env.FLOWEARTH_SCREENSHOTS;
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const context=await browser.newContext({viewport:{width:1360,height:960},deviceScaleFactor:1});
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+const ready=async()=>{await page.waitForFunction(()=>!document.querySelector('#status')?.textContent.includes('Updating')&&!document.querySelector('#status')?.textContent.includes('Registering'));await page.waitForTimeout(1150);};
 const screen=async name=>{if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:join(dir,name+'.png'),fullPage:false});}};
 try{
  await page.goto(base,{waitUntil:'domcontentloaded'});
@@ -13,28 +14,28 @@ try{
  await page.locator('#name').fill('Visual Preview Citizen');await page.locator('#register button[type=submit]').click();
  await page.locator('#game:not([hidden])').waitFor();
  await page.getByText('Welcome, Visual Preview Citizen',{exact:true}).waitFor();
- await screen('desktop-life-hub');
+ await screen('desktop-life-hub');await ready();
  await page.locator('nav.section-nav [data-view="world-map"]').click();
  await page.getByRole('button',{name:'Market',exact:true}).click();
  await page.locator('#map-mode').selectOption('walk');
  await page.locator('#map-go').click();
- await page.getByText('You are at Market',{exact:true}).waitFor();
+ await page.getByText('You are at Market',{exact:true}).waitFor({timeout:15000});
  await screen('desktop-map');
  await page.locator('nav.section-nav [data-view="calendar"]').click();
  const d=new Date(Date.now()+86400000);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());
  await page.locator('#appointment-title').fill('Test appointment');
  await page.locator('#appointment-at').fill(d.toISOString().slice(0,16));
- await page.locator('#appointment-form button').click();
+ await ready();await page.locator('#appointment-form button').click();
  await page.locator('#calendar-events').getByText('Test appointment',{exact:true}).waitFor();
  await page.locator('nav.section-nav [data-view="phone"]').click();
  await page.getByRole('heading',{name:'Phone shop & mobile service'}).waitFor();
  await page.locator('section[data-panel="Phone shop & mobile service"] select').nth(1).selectOption('basic');
- page.once('dialog',dialog=>dialog.accept());await page.locator('section[data-panel="Phone shop & mobile service"] button[type=submit]').click();
+ await ready();page.once('dialog',dialog=>dialog.accept());await page.locator('section[data-panel="Phone shop & mobile service"] button[type=submit]').click();
  await page.getByText('Cedar One · No service',{exact:false}).count(); // verify actual persisted state via API below
  await page.waitForFunction(()=>document.getElementById('phone-info').textContent.includes('inactive'));
  const shop=page.locator('section[data-panel="Phone shop & mobile service"]');
  await shop.locator('select').first().selectOption('mobile-start-plan');await shop.locator('select').nth(1).selectOption('starter');
- page.once('dialog',dialog=>dialog.accept());await shop.locator('button[type=submit]').click();
+ await ready();page.once('dialog',dialog=>dialog.accept());await shop.locator('button[type=submit]').click();
  await page.waitForFunction(()=>document.getElementById('phone-info').textContent.includes('Active until'));
  await page.locator('[data-phone-tab="calls"]').click();
  await page.locator('#call-form').waitFor({state:'visible'});
@@ -50,4 +51,4 @@ try{
  assert.equal(await page.locator('section[data-panel="Employer payroll app"]').isVisible(),true);
  await noOverflow();await screen('mobile-payroll');
  assert.deepEqual(errors,[]);console.log('PASS desktop and 390px browser UI: navigation, actual map travel, calendar appointment, purchased phone, calls, focused payroll and no horizontal overflow');
-}finally{await browser.close();}
+}catch(error){console.error('Current browser status:',await page.locator('#status').textContent(),'Error:',await page.locator('#error').textContent());await screen('browser-failure');throw error;}finally{await browser.close();}
