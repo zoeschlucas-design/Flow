@@ -4,6 +4,7 @@
 // host's existing synchronous transaction.
 import { DAY,MAX_BALANCE,CITIES } from './game.mjs';
 import { districtPolicy } from './markets-governance.mjs';
+import {offenseBlock,recordOffense} from './civic-justice.mjs';
 
 const MONTH=30*DAY, YEAR=12*MONTH;
 const RESERVE='opening-reserve', TREASURY='treasury';
@@ -50,7 +51,7 @@ const DESTINATIONS=Object.freeze([
  {id:'work',name:'Commercial and industrial district',distance:16},
  {id:'park',name:'Park and recreation district',distance:7}
 ]);
-const ACTIONS=new Set(['purchase-property','sell-property','pay-property-debt','pay-property-bills','repair-property','property-insurance','purchase-vehicle','sell-vehicle','pay-auto-debt','renew-vehicle-registration','renew-vehicle-insurance','refuel-vehicle','service-vehicle','local-trip','world-buy-supply','world-sell-stock','world-fund-project']);
+const ACTIONS=new Set(['purchase-property','sell-property','pay-property-debt','pay-property-bills','repair-property','property-insurance','purchase-vehicle','sell-vehicle','pay-auto-debt','renew-vehicle-registration','renew-vehicle-insurance','refuel-vehicle','service-vehicle','local-trip','world-take-supply','world-buy-supply','world-sell-stock','world-fund-project']);
 const assets=c=>c.propertyWorld??{properties:[],vehicles:[],location:'home',lastTripAt:null,history:[]};
 export const hasPropertyHousing=c=>assets(c).properties.some(p=>p.residential);
 const model=(kind,id)=> (kind==='property'?PROPERTY_TYPES:VEHICLE_TYPES).find(p=>p.id===id);
@@ -139,8 +140,10 @@ export function parsePropertyWorldAction(input){
   if(action==='property-insurance')requireChoice(input,'insurance',['basic','none'],a);
  }else if(action==='local-trip'){
   requireChoice(input,'destination',DESTINATIONS.map(x=>x.id),a);
-  requireChoice(input,'mode',['walk','bus','ride','vehicle'],a);
+  requireChoice(input,'mode',['walk','bus','ride','vehicle','bus-unpaid'],a);
   if(a.mode==='vehicle')assetId(input,a);
+ }else if(action==='world-take-supply'){
+  requireChoice(input,'product',['food','supplies'],a);
  }else if(action==='world-buy-supply'){
   requireChoice(input,'product',['food','supplies'],a);number(input,'quantity',1,100,a);
  }else if(action==='world-sell-stock'){
@@ -424,11 +427,21 @@ export function propertyWorldAction(e,id,c,a,now,newId){
    if(next.energy<energy)return reject('Not enough energy to walk this route.');
    next.energy-=energy;
   }else{
-   const price=Math.ceil((a.mode==='bus'?220+distance*16:450+distance*85)*(100-5*lv-3*policy)*(weather.weather==='Storm'||weather.weather==='Snow'?125:100)/10000);
-   if(next.energy<1||!transferCash(e,id,next,TRANSIT,price,now,'local '+a.mode+' trip'))return reject('Insufficient fare or energy for this trip.');
+   const price=Math.ceil((['bus','bus-unpaid'].includes(a.mode)?220+distance*16:450+distance*85)*(100-5*lv-3*policy)*(weather.weather==='Storm'||weather.weather==='Snow'?125:100)/10000);
+   if(next.energy<1)return reject('Insufficient energy for this trip.');
+   if(a.mode==='bus-unpaid'){const block=offenseBlock(e,id);if(block)return reject(block);recordOffense(e,id,next,'fare',price,'Recorded unpaid simulated transit trip to '+d.name,now,newId);}
+   else if(!transferCash(e,id,next,TRANSIT,price,now,'local '+a.mode+' trip'))return reject('Insufficient fare for this trip.');
    next.energy--;
   }
   s.location=a.destination;s.lastTripAt=now;return finish(e,id,next,now,'Traveled to '+d.name+' via '+a.mode+'.');
+ }
+ if(action==='world-take-supply'){
+  const block=offenseBlock(e,id);if(block)return reject(block);
+  const product=PRODUCTS.find(p=>p.id===a.product),q=projectedSupply(e,c.cityId,product,now);
+  const existing=next.life?.inventory?.[product.industry]??0;if(q.stock<1||existing>=10000)return reject('No available city stock or inventory space.');
+  stockWrite(e,q,q.stock-1);next.life??={home:null,arrears:0,bonds:[],inventory:{},hunger:0,hygiene:100,lastNeedsAt:now};next.life.inventory[product.industry]=existing+1;
+  recordOffense(e,id,next,'property',q.price,'Server-recorded unauthorized taking of one municipal '+product.name,now,newId);
+  return finish(e,id,next,now,'Took city goods without purchase; a verified offense and court case were recorded.');
  }
  if(action==='world-buy-supply'){
   const product=PRODUCTS.find(p=>p.id===a.product),q=projectedSupply(e,c.cityId,product,now);
@@ -504,7 +517,8 @@ export const propertyWorldUI=[
   action('renew-vehicle-insurance','Reinstate lapsed insurance',asset('vehicle')),
   action('refuel-vehicle','Buy fuel',asset('vehicle'),num('quantity','Litres',1,70,10)),
   action('service-vehicle','Service vehicle',asset('vehicle')),
-  action('local-trip','Travel in city',select('destination','Destination',DESTINATIONS.map(p=>[p.id,p.name])),select('mode','Mode',[['walk','Walk'],['bus','Bus'],['ride','Hired ride'],['vehicle','Owned vehicle']]),{...asset('vehicle'),label:'Owned vehicle (if driving)',required:false})
+  action('local-trip','Travel in city',select('destination','Destination',DESTINATIONS.map(p=>[p.id,p.name])),select('mode','Mode',[['walk','Walk'],['bus','Bus'],['bus-unpaid','Unpaid bus fare (court violation)'],['ride','Hired ride'],['vehicle','Owned vehicle']]),{...asset('vehicle'),label:'Owned vehicle (if driving)',required:false}),
+  {...action('world-take-supply','Fictional property offense: take city goods',select('product','Goods',[['food','Prepared meal'],['supplies','Household supplies']])),confirm:'This simulated offense creates a verified criminal case and restitution obligation. Continue?'}
  ]},
  {area:'business',title:'Living world: supply and commerce',description:'City inventory replenishes daily, but severe weather and disruptions can reduce deliveries. Scarcity affects prices. Local companies can sell corresponding inventory to funded city suppliers.',summaryKey:'worldSummary',marketSummaryKey:'worldSummary',actions:[
   action('world-buy-supply','Buy essential goods',select('product','Goods',[['food','Prepared meals'],['supplies','Household supplies']]),num('quantity','Quantity',1,100,1)),

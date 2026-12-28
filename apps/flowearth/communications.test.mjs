@@ -162,3 +162,36 @@ test('bounded network projection under 1,000 subscribers and 120 public posts',a
  const view=s.txn(()=>s.e.command(make(120),{action:'state'},null,null,at+5000,crypto.randomUUID())).communications;
  assert.equal(view.feed.length,50);assert.equal(view.messages.length,0);assert.equal(s.e.one('SELECT COUNT(*) AS n FROM subscribers').n,1000);assert.equal(s.e.one('SELECT COUNT(*) AS n FROM posts').n,120);
 });
+test('call invitations honor privacy and service, require recipient consent, expire and consume plan allowance exactly once',async()=>{
+ const n=network();for(const id of ids)n.register(id);
+ const request=crypto.randomUUID(),input={action:'call-start',number:nums[1]};
+ let r=await n.cmd(a,input,{request});assert.equal(r.status,200);assert.equal(r.communications.remainingCalls,9);
+ const call=r.communications.calls[0];assert.equal(call.status,'ringing');
+ assert.equal((await n.cmd(a,input,{request})).replayed,true);
+ assert.equal((await n.cmd(c,{action:'call-answer',target:call.id,choice:'accept'})).status,409);
+ assert.equal((await n.cmd(a,{action:'call-answer',target:call.id,choice:'accept'})).status,409);
+ assert.equal((await n.cmd(b,{action:'call-answer',target:call.id,choice:'accept'})).communications.calls[0].status,'connected');
+ assert.equal((await n.cmd(a,{action:'call-end',target:call.id})).communications.calls[0].status,'ended');
+ r=await n.cmd(a,input);assert.equal(r.status,200);
+ n.setTime(start+DAY);assert.equal(n.register(b).communications.calls[0].status,'missed');
+ await n.cmd(b,{action:'block-number',number:nums[0]});assert.equal((await n.cmd(a,input)).status,409);
+});
+test('image data is fetched separately by authorized participants and follows social audience rules',async()=>{
+ const n=network();for(const id of ids)n.register(id);
+ // A minimal JPEG-signature fixture exercises transport and authorization;
+ // real UI encoding uses a browser-decoded, resized JPEG.
+ const image=Buffer.from([255,216,255,224,0,2,0,0,255,217]).toString('base64');
+ assert.throws(()=>parseCommunication({action:'send-message',number:nums[1],text:'bad',image:'AAAAAA==' }));
+ let r=await n.cmd(a,{action:'send-message',number:nums[1],text:'Picture',image});
+ assert.equal(r.status,200);const m=r.communications.messages[0];assert.equal(m.hasImage,true);assert.ok(!JSON.stringify(r).includes(image));
+ assert.equal((await n.cmd(c,{action:'media-read',target:m.id})).status,409);
+ assert.equal((await n.cmd(b,{action:'media-read',target:m.id})).media.data,image);
+ await n.cmd(a,{action:'create-profile',username:'photo_a'});await n.cmd(b,{action:'create-profile',username:'photo_b'});
+ r=await n.cmd(a,{action:'publish-post',text:'Photo',visibility:'followers',image});assert.equal(r.status,200);
+ const p=r.communications.feed[0];assert.equal(p.hasImage,true);
+ assert.equal((await n.cmd(b,{action:'media-read',target:p.id})).status,409);
+ await n.cmd(b,{action:'follow',username:'photo_a'});
+ assert.equal((await n.cmd(b,{action:'media-read',target:p.id})).media.data,image);
+ await n.cmd(a,{action:'delete-post',target:p.id});
+ assert.equal((await n.cmd(b,{action:'media-read',target:p.id})).status,409);
+});

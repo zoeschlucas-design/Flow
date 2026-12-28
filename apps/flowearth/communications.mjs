@@ -6,12 +6,12 @@ import {PLANS,phoneNumber} from './mobile.mjs';
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v);
 const user=v=>typeof v==='string'&&/^[a-z][a-z0-9_]{2,19}$/i.test(v);
 const rawText=(v,min,max)=>typeof v==='string'&&v.trim().length>=min&&v.trim().length<=max&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v);
-const actions=new Set(['send-message','read-message','mark-all-read','message-privacy','save-contact','remove-contact','block-number','unblock-number','block-user','unblock-user','create-profile','edit-profile','follow','unfollow','publish-post','comment-post','delete-comment','report-comment','like-post','unlike-post','delete-post','report-message','report-post']);
+const actions=new Set(['send-message','read-message','mark-all-read','message-privacy','save-contact','remove-contact','block-number','unblock-number','block-user','unblock-user','create-profile','edit-profile','follow','unfollow','publish-post','comment-post','delete-comment','report-comment','like-post','unlike-post','delete-post','report-message','report-post','call-start','call-answer','call-end','media-read']);
 const reasons=['spam','harassment','privacy','other'];
 export function parseCommunication(input){
  if(!input||typeof input!=='object'||!actions.has(input.action))throw new TypeError('Choose an available communication action.');
  const action=input.action,a={action};
- if(['send-message','save-contact','remove-contact','block-number','unblock-number'].includes(action)){
+ if(['send-message','save-contact','remove-contact','block-number','unblock-number','call-start'].includes(action)){
   if(!phoneNumber(input.number?.toUpperCase?.()))throw new TypeError('Enter a valid fictional FE phone number.');a.number=input.number.toUpperCase();
  }
  if(['create-profile','follow','unfollow','block-user','unblock-user'].includes(action)){
@@ -24,9 +24,16 @@ export function parseCommunication(input){
  if(['send-message','publish-post','comment-post'].includes(action)){
   if(!rawText(input.text,1,action==='send-message'?500:280))throw new TypeError('Enter a nonempty message or post within its character limit.');a.text=input.text.trim();
  }
+ if(['send-message','publish-post'].includes(action)&&input.image!==undefined){
+  if(typeof input.image!=='string'||input.image.length>80000||input.image.length<12||!/^[A-Za-z0-9+/]+={0,2}$/.test(input.image))throw TypeError('Choose a JPEG image under 60 KB.');
+  let bytes;try{bytes=atob(input.image);}catch{throw TypeError('Invalid JPEG image.');}
+  if(bytes.charCodeAt(0)!==255||bytes.charCodeAt(1)!==216||bytes.charCodeAt(bytes.length-2)!==255||bytes.charCodeAt(bytes.length-1)!==217)throw TypeError('Invalid JPEG image.');
+  a.image=input.image;
+ }
+ if(action==='call-answer'){if(!['accept','decline'].includes(input.choice))throw TypeError('Choose accept or decline.');a.choice=input.choice;}
  if(action==='message-privacy'){if(!['everyone','contacts'].includes(input.policy))throw new TypeError('Choose a messaging privacy setting.');a.policy=input.policy;}
  if(action==='publish-post'){if(!['public','followers'].includes(input.visibility))throw new TypeError('Choose public or followers.');a.visibility=input.visibility;}
- if(['read-message','comment-post','delete-comment','report-comment','like-post','unlike-post','delete-post','report-message','report-post'].includes(action)){
+ if(['read-message','comment-post','delete-comment','report-comment','like-post','unlike-post','delete-post','report-message','report-post','call-answer','call-end','media-read'].includes(action)){
   if(!uuid(input.target))throw new TypeError('Choose an available item.');a.target=input.target.toLowerCase();
  }
  if(action.startsWith('report-')){if(!reasons.includes(input.reason))throw new TypeError('Choose a report reason.');a.reason=input.reason;}
@@ -38,7 +45,7 @@ export async function communicationDigest(a){
 const id64=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const ok=(extra={})=>({status:200,...extra});
 const fail=(error,status=409)=>({status,error});
-const postView=p=>({id:p.id,username:p.username,text:p.text,visibility:p.visibility,at:p.at,likes:p.likes,liked:!!p.liked,own:!!p.own});
+const postView=p=>({id:p.id,username:p.username,text:p.text,visibility:p.visibility,at:p.at,likes:p.likes,liked:!!p.liked,own:!!p.own,hasImage:!!p.hasImage});
 export class CommunicationStore{
  constructor(sql){this.sql=sql;}
  rows(q,...a){return Array.from(this.sql.exec(q,...a));}
@@ -65,7 +72,12 @@ export class CommunicationStore{
    'CREATE INDEX IF NOT EXISTS comments_post ON comments(post,deleted,at DESC)',
    'CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY,reporter TEXT NOT NULL,kind TEXT NOT NULL,target TEXT NOT NULL,reason TEXT NOT NULL,at INTEGER NOT NULL,UNIQUE(reporter,kind,target))',
    'CREATE TABLE IF NOT EXISTS receipts (owner TEXT NOT NULL,id TEXT NOT NULL,digest TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(owner,id))',
-   'CREATE INDEX IF NOT EXISTS receipts_at ON receipts(owner,at DESC)'
+   'CREATE INDEX IF NOT EXISTS receipts_at ON receipts(owner,at DESC)',
+   'CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY,kind TEXT NOT NULL,owner TEXT NOT NULL,body TEXT NOT NULL)',
+   "CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY,caller TEXT NOT NULL,recipient TEXT NOT NULL,started INTEGER NOT NULL,status TEXT NOT NULL,connected INTEGER,ended INTEGER)",
+   'CREATE INDEX IF NOT EXISTS calls_caller ON calls(caller,status,started DESC)',
+   'CREATE INDEX IF NOT EXISTS calls_recipient ON calls(recipient,status,started DESC)',
+   'CREATE TABLE IF NOT EXISTS call_usage(owner TEXT PRIMARY KEY,cycle INTEGER NOT NULL,starts INTEGER NOT NULL DEFAULT 0)'
   ])this.exec(q);
  }
  sync(actor,now){
@@ -77,22 +89,28 @@ export class CommunicationStore{
   if(prior&&prior.cycle>actor.cycle)return fail('Mobile service status changed. Refresh your citizen.');
   this.exec('INSERT INTO subscribers(id,number,cycle,paid_until,plan) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET cycle=excluded.cycle,paid_until=excluded.paid_until,plan=excluded.plan',actor.id,actor.number,actor.cycle,actor.paidUntil,actor.plan);
   this.exec('INSERT INTO usage(owner,cycle) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET cycle=excluded.cycle,messages=CASE WHEN usage.cycle<>excluded.cycle THEN 0 ELSE messages END,posts=CASE WHEN usage.cycle<>excluded.cycle THEN 0 ELSE posts END',actor.id,actor.cycle);
+  this.exec('INSERT INTO call_usage(owner,cycle) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET cycle=excluded.cycle,starts=CASE WHEN call_usage.cycle<>excluded.cycle THEN 0 ELSE starts END',actor.id,actor.cycle);
   return ok();
  }
  byNumber(number){return this.one('SELECT id,number FROM subscribers WHERE number=?',number);}
  profile(id){return this.one('SELECT username,bio,created FROM profiles WHERE owner=?',id);}
  blocked(a,b){return !!this.one('SELECT 1 AS n FROM blocks WHERE (owner=? AND person=?) OR (owner=? AND person=?)',a,b,b,a);}
  visiblePost(id,post){return post&&!post.deleted&&!this.blocked(id,post.owner)&&(post.owner===id||post.visibility==='public'||!!this.one('SELECT 1 FROM follows WHERE owner=? AND person=?',id,post.owner));}
+ settleCalls(id,now){
+  this.exec("UPDATE calls SET status='missed',ended=started+120000 WHERE status='ringing' AND started+120000<=? AND (caller=? OR recipient=?)",now,id,id);
+  this.exec("UPDATE calls SET status='ended',ended=connected+1800000 WHERE status='connected' AND connected+1800000<=? AND (caller=? OR recipient=?)",now,id,id);
+ }
  view(id,now){
+  this.settleCalls(id,now);
   const sub=this.one('SELECT * FROM subscribers WHERE id=?',id),p=PLANS.find(p=>p.id===sub.plan),u=this.one('SELECT * FROM usage WHERE owner=?',id);
   const profile=this.profile(id);
-  const messages=this.rows('SELECT m.id,m.body AS text,m.at,m.read_at AS readAt,m.sender=? AS outgoing,s.number AS sender,r.number AS recipient FROM messages m JOIN subscribers s ON s.id=m.sender JOIN subscribers r ON r.id=m.recipient WHERE m.sender=? OR m.recipient=? ORDER BY m.at DESC,m.id DESC LIMIT 80',id,id,id).map(m=>({id:m.id,text:m.text,at:m.at,readAt:m.readAt,sender:m.sender,recipient:m.recipient,outgoing:!!m.outgoing}));
+  const messages=this.rows('SELECT m.id,m.body AS text,m.at,m.read_at AS readAt,m.sender=? AS outgoing,s.number AS sender,r.number AS recipient,EXISTS(SELECT 1 FROM media WHERE id=m.id) AS hasImage FROM messages m JOIN subscribers s ON s.id=m.sender JOIN subscribers r ON r.id=m.recipient WHERE m.sender=? OR m.recipient=? ORDER BY m.at DESC,m.id DESC LIMIT 80',id,id,id).map(m=>({id:m.id,text:m.text,at:m.at,readAt:m.readAt,sender:m.sender,recipient:m.recipient,outgoing:!!m.outgoing,hasImage:!!m.hasImage}));
   const contacts=this.rows('SELECT s.number,c.alias FROM contacts c JOIN subscribers s ON s.id=c.person WHERE c.owner=? ORDER BY c.alias LIMIT 100',id);
   const blocks=this.rows("SELECT CASE WHEN b.via='number' THEN s.number ELSE NULL END AS number,CASE WHEN b.via='user' THEN p.username ELSE NULL END AS username FROM blocks b JOIN subscribers s ON s.id=b.person LEFT JOIN profiles p ON p.owner=b.person WHERE b.owner=? ORDER BY b.person LIMIT 100",id);
   const following=profile?this.rows('SELECT p.username FROM follows f JOIN profiles p ON p.owner=f.person WHERE f.owner=? ORDER BY p.username LIMIT 200',id).map(x=>x.username):[];
   const feed=profile?this.rows(`SELECT p.id,p.body AS text,p.visibility,p.at,u.username,p.owner=? AS own,
   (SELECT COUNT(*) FROM likes WHERE post=p.id) AS likes,
-  EXISTS(SELECT 1 FROM likes WHERE post=p.id AND owner=?) AS liked
+  EXISTS(SELECT 1 FROM likes WHERE post=p.id AND owner=?) AS liked, EXISTS(SELECT 1 FROM media WHERE id=p.id) AS hasImage
   FROM posts p JOIN profiles u ON u.owner=p.owner WHERE p.deleted=0
   AND (p.owner=? OR p.visibility='public' OR EXISTS(SELECT 1 FROM follows WHERE owner=? AND person=p.owner))
   AND NOT EXISTS(SELECT 1 FROM blocks WHERE (owner=? AND person=p.owner) OR (owner=p.owner AND person=?))
@@ -107,13 +125,21 @@ export class CommunicationStore{
     AND NOT EXISTS(SELECT 1 FROM blocks WHERE (owner=? AND person=c.owner) OR (owner=c.owner AND person=?))) WHERE rank<=6 ORDER BY at ASC,id`,id,...feed.map(x=>x.id),id,id);
    for(const item of feed)item.comments=comments.filter(x=>x.post===item.id).map(x=>({id:x.id,username:x.username,text:x.text,at:x.at,own:!!x.own}));
   }
-  return {number:sub.number,messagePrivacy:sub.dm_policy,paidUntil:sub.paid_until,remainingMessages:Math.max(0,p.messages-u.messages),remainingPosts:Math.max(0,p.posts-u.posts),unread:this.one('SELECT COUNT(*) AS n FROM messages WHERE recipient=? AND read_at IS NULL',id).n,messages,contacts,blocks,profile:profile?{...profile,following,followers:this.one('SELECT COUNT(*) AS n FROM follows WHERE person=?',id).n}:null,feed};
+  const calls=this.rows("SELECT c.id,c.started,c.status,c.connected,c.ended,c.caller=? AS outgoing,s.number AS caller,r.number AS recipient FROM calls c JOIN subscribers s ON s.id=c.caller JOIN subscribers r ON r.id=c.recipient WHERE c.caller=? OR c.recipient=? ORDER BY c.started DESC,c.id DESC LIMIT 30",id,id,id).map(c=>({...c,outgoing:!!c.outgoing}));
+  return {calls,remainingCalls:Math.max(0,p.calls-(this.one('SELECT starts FROM call_usage WHERE owner=?',id)?.starts??0)),number:sub.number,messagePrivacy:sub.dm_policy,paidUntil:sub.paid_until,remainingMessages:Math.max(0,p.messages-u.messages),remainingPosts:Math.max(0,p.posts-u.posts),unread:this.one('SELECT COUNT(*) AS n FROM messages WHERE recipient=? AND read_at IS NULL',id).n,messages,contacts,blocks,profile:profile?{...profile,following,followers:this.one('SELECT COUNT(*) AS n FROM follows WHERE person=?',id).n}:null,feed};
  }
  command(actor,a,commandId,digest,now,newId){
   const sync=this.sync(actor,now);if(sync.status!==200)return sync;
   const id=actor.id,p=PLANS.find(x=>x.id===actor.plan);
   if(a.action==='sync')return ok();
   if(a.action==='state')return ok({communications:this.view(id,now)});
+  if(a.action==='media-read'){
+   const m=this.one('SELECT kind,body FROM media WHERE id=?',a.target);
+   if(!m)return fail('Image unavailable.');
+   if(m.kind==='message'){const r=this.one('SELECT sender,recipient FROM messages WHERE id=?',a.target);if(!r||r.sender!==id&&r.recipient!==id)return fail('Image unavailable.');}
+   else if(!this.visiblePost(id,this.one('SELECT * FROM posts WHERE id=?',a.target)))return fail('Image unavailable.');
+   return ok({media:{format:'image/jpeg',data:m.body}});
+  }
   if(!uuid(commandId)||typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest)||!uuid(newId))return fail('Invalid command identifier.',400);
   const receipt=this.one('SELECT digest FROM receipts WHERE owner=? AND id=?',id,commandId);
   if(receipt)return receipt.digest===digest?ok({communications:this.view(id,now),replayed:true}):fail('Command identifier already used.');
@@ -122,11 +148,30 @@ export class CommunicationStore{
   const other=a.number?this.byNumber(a.number):null;
   if(a.number&&(!other||other.id===id))return fail('That number is unavailable.');
   let message=false,post=false;
+  this.settleCalls(id,now);
   if(a.action==='send-message'){
    if(this.blocked(id,other.id)||this.one('SELECT dm_policy FROM subscribers WHERE id=?',other.id).dm_policy==='contacts'&&!this.one('SELECT 1 FROM contacts WHERE owner=? AND person=?',other.id,id))return fail('That number is unavailable.');
    if(usage.messages>=p.messages)return fail('You have reached the message allowance for this prepaid period.');
    if(now-usage.last_message<5000)return fail('Wait five seconds between messages.',429);
-   this.exec('INSERT INTO messages VALUES (?,?,?,?,?,NULL)',newId,id,other.id,a.text,now);message=true;
+   this.exec('INSERT INTO messages VALUES (?,?,?,?,?,NULL)',newId,id,other.id,a.text,now);if(a.image)this.exec('INSERT INTO media VALUES (?,?,?,?)',newId,'message',id,a.image);message=true;
+  }else if(a.action==='call-start'){
+   this.settleCalls(other.id,now);
+   const recipient=this.one('SELECT dm_policy,paid_until FROM subscribers WHERE id=?',other.id);
+   if(this.blocked(id,other.id)||recipient.paid_until<=now||recipient.dm_policy==='contacts'&&!this.one('SELECT 1 FROM contacts WHERE owner=? AND person=?',other.id,id))return fail('That number is unavailable.');
+   if(this.one("SELECT id FROM calls WHERE status IN ('ringing','connected') AND (caller IN (?,?) OR recipient IN (?,?))",id,other.id,id,other.id))return fail('A participant already has an open call.');
+   if(this.one('SELECT starts FROM call_usage WHERE owner=?',id).starts>=p.calls)return fail('You have used your prepaid call allowance.');
+   this.exec("INSERT INTO calls VALUES (?,?,?,?,'ringing',NULL,NULL)",newId,id,other.id,now);this.exec('UPDATE call_usage SET starts=starts+1 WHERE owner=?',id);
+  }else if(a.action==='call-answer'||a.action==='call-end'){
+   const r=this.one('SELECT * FROM calls WHERE id=?',a.target);
+   if(!r||r.caller!==id&&r.recipient!==id)return fail('Call unavailable.');
+   if(a.action==='call-answer'){
+    if(r.recipient!==id||r.status!=='ringing'||this.blocked(r.caller,r.recipient))return fail('Incoming call unavailable.');
+    if(a.choice==='accept')this.exec("UPDATE calls SET status='connected',connected=? WHERE id=?",now,r.id);
+    else this.exec("UPDATE calls SET status='declined',ended=? WHERE id=?",now,r.id);
+   }else{
+    if(!['ringing','connected'].includes(r.status))return fail('Call already ended.');
+    this.exec("UPDATE calls SET status='ended',ended=? WHERE id=?",now,r.id);
+   }
   }else if(a.action==='read-message'){
    const m=this.one('SELECT recipient FROM messages WHERE id=?',a.target);
    if(!m||m.recipient!==id)return fail('Message unavailable.');
@@ -144,6 +189,7 @@ export class CommunicationStore{
     if(!this.one('SELECT 1 FROM blocks WHERE owner=? AND person=?',id,target)&&this.one('SELECT COUNT(*) AS n FROM blocks WHERE owner=?',id).n>=100)return fail('Block list is full.');
     this.exec('INSERT OR IGNORE INTO blocks VALUES (?,?,?)',id,target,other?'number':'user');
     this.exec('DELETE FROM follows WHERE (owner=? AND person=?) OR (owner=? AND person=?)',id,target,target,id);
+    this.exec("UPDATE calls SET status='ended',ended=? WHERE status IN ('ringing','connected') AND ((caller=? AND recipient=?) OR (caller=? AND recipient=?))",now,id,target,target,id);
    }else this.exec('DELETE FROM blocks WHERE owner=? AND person=?',id,target);
   }
   else if(a.action==='create-profile'){
@@ -165,7 +211,7 @@ export class CommunicationStore{
    if(!this.profile(id))return fail('Create a social account first.');
    if(usage.posts>=p.posts)return fail('You have reached the social post allowance for this prepaid period.');
    if(now-usage.last_post<15000)return fail('Wait 15 seconds between posts.',429);
-   this.exec('INSERT INTO posts VALUES (?,?,?,?,?,0)',newId,id,a.text,a.visibility,now);post=true;
+   this.exec('INSERT INTO posts VALUES (?,?,?,?,?,0)',newId,id,a.text,a.visibility,now);if(a.image)this.exec('INSERT INTO media VALUES (?,?,?,?)',newId,'post',id,a.image);post=true;
   }else if(a.action==='comment-post'){
    if(!this.profile(id))return fail('Create a social account first.');
    const target=this.one('SELECT * FROM posts WHERE id=?',a.target);

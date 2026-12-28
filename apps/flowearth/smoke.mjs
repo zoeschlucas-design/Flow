@@ -12,12 +12,12 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.16.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.17.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
   const response=await req('/health');
-  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3&&catalog.extensions?.length===5){health=payload;break;}}}
+  if(response.ok){const payload=await response.json();if(payload.engineVersion===expectedHealth.engineVersion){const catalog=await (await req('/api/world')).json();if(catalog.jobs?.length===14&&catalog.bankProducts?.length===6&&catalog.college?.length===5&&catalog.minStartup===10000&&catalog.rentals?.length===4&&catalog.cities?.length===7&&catalog.lenders?.length===3&&catalog.extensions?.length===7){health=payload;break;}}}
  }catch{}
  await sleep(2000);
 }
@@ -128,7 +128,7 @@ buyer=await action('medical-visit');assert.equal(buyer.cash,previous-6000);
 await reject('medical-visit');
 console.log('PASS simulated wellness visit, cash settlement, and eligibility guards');
 const expanded=await (await req('/api/world')).json();
-assert.deepEqual(expanded.extensions.map(x=>x.key).sort(),['justiceFamily','marketsGovernance','mobile','production','propertyWorld']);
+assert.deepEqual(expanded.extensions.map(x=>x.key).sort(),['civicJustice','justiceFamily','marketsGovernance','mobile','planner','production','propertyWorld']);
 assert.ok(expanded.extensions.every(x=>x.sections.length));
 const extensionState=(await (await req('/api/citizen')).json()).citizen;
 const extensionMarket=await (await req('/api/market?city=brookfield')).json();
@@ -255,6 +255,23 @@ cookie=remoteCookie;assert.ok((await readComms()).messages[0].readAt);
 assert.equal((await req('/api/communications','POST',{action:'send-message',...sms,commandId:crypto.randomUUID()},false)).status,401);
 assert.equal((await req('/api/communications','POST',{action:'send-message',...sms,commandId:crypto.randomUUID()},true,{Origin:'https://invalid.example'})).status,403);
 console.log('PASS ledger-funded smartphones, prepaid service, cross-country private messaging, read receipts, deduplication and auth');
+const call=await communicate('call-start',{number:receiverNumber});const callId=call.communications.calls[0].id;
+assert.equal(call.communications.calls[0].status,'ringing');assert.equal(call.communications.remainingCalls,9);
+cookie=receiverCookie;assert.equal((await readComms()).calls[0].id,callId);
+assert.equal((await communicate('call-answer',{target:callId,choice:'accept'})).communications.calls[0].status,'connected');
+cookie=remoteCookie;assert.equal((await communicate('call-end',{target:callId})).communications.calls[0].status,'ended');
+// Synthetic small JPEG-signature fixture tests the private byte transport; the
+// browser independently re-encodes actual photos with its image decoder.
+const samplePhoto=Buffer.from([255,216,255,224,0,2,0,0,255,217]).toString('base64');
+await sleep(5000);
+const photo=await communicate('send-message',{number:receiverNumber,text:'Synthetic photo',image:samplePhoto});const photoId=photo.communications.messages[0].id;
+assert.equal(photo.communications.messages[0].hasImage,true);assert.ok(!JSON.stringify(photo).includes(samplePhoto));
+cookie=receiverCookie;assert.equal((await communicate('media-read',{target:photoId})).media.data,samplePhoto);
+cookie=remoteCookie;const appointment=await action('planner-add',{title:'Synthetic appointment',at:Date.now()+86400000});const apptId=appointment.extensions.planner.appointments[0].id;
+assert.equal((await (await req('/api/citizen')).json()).citizen.extensions.planner.appointments[0].id,apptId);
+await action('planner-dismiss',{target:'appointment-'+apptId+':'+appointment.extensions.planner.appointments[0].at});
+await action('planner-cancel',{target:apptId});
+console.log('PASS consent-based call lifecycle, authorized photo retrieval and persistent private appointment controls');
 const suffix=crypto.randomUUID().slice(0,8),senderUser='smokea_'+suffix,receiverUser='smokeb_'+suffix;
 await communicate('create-profile',{username:senderUser,bio:'Synthetic preview account'});
 const posted=await communicate('publish-post',{text:'Synthetic preview post',visibility:'followers'});
@@ -292,6 +309,13 @@ if(['localhost','127.0.0.1'].includes(base.hostname)){
  console.log('PASS actual cross-city election registry and nominations; voting-window enforcement');
 }
 console.log('PASS national/state jurisdiction registry, residency terms and authenticated electorate boundaries');
+if(['localhost','127.0.0.1'].includes(base.hostname)){
+ const offender=await req('/api/citizen','POST',{name:'Court Preview Tester',cityId:'oakridge'},false);assert.equal(offender.status,201);cookie=offender.headers.get('set-cookie').split(';')[0];
+ const offense=await action('world-take-supply',{product:'food'});const caseId=offense.extensions.civicJustice.cases[0].id;assert.equal(offense.extensions.civicJustice.cases[0].status,'hearing');assert.equal(offense.life.inventory.hospitality,1);
+ await action('cj-answer',{caseId,choice:'contest'});await reject('cj-pay',{caseId,amount:1});
+ console.log('PASS verified game offense, court response and pre-judgment payment rejection');
+}
+
 // Two synthetic companies share a local B2B component sale, then close cleanly.
 const factoryRegistration=await req('/api/citizen','POST',{name:'Factory Preview Owner',cityId:'millhaven'},false);assert.equal(factoryRegistration.status,201);
 const factoryCookie=factoryRegistration.headers.get('set-cookie').split(';')[0];cookie=factoryCookie;

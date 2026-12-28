@@ -1,0 +1,81 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {CityEconomy} from './economy.mjs';
+import {createCitizen,DAY,MAX_BALANCE} from './game.mjs';
+import {parseExtensionAction} from './extensions.mjs';
+import {civicJusticeMoveBlock} from './civic-justice.mjs';
+const modules=Object.fromEntries(['work','rest','bank','raise','promotion','learning','pay','stat','benefits','assessment'].map(name=>[name,new WebAssembly.Module(readFileSync(new URL('./build/'+name+'.wasm',import.meta.url)))]));
+const start=1700000000000,A='a'.repeat(64),B='b'.repeat(64),C='c'.repeat(64);
+function fixture(){
+ const db=new DatabaseSync(':memory:'),e=new CityEconomy({exec:(q,...a)=>db.prepare(q).all(...a)},modules);
+ e.init(start);for(const [id,name] of [[A,'Test Owner'],[B,'Test Heir'],[C,'Test Other']]){e.import(id,createCitizen(name,'brookfield',start),start);e.settle(id,e.load(id),start);}
+ const handle=id=>e.one('SELECT handle FROM people WHERE id=?',id).handle;
+ const step=(id,action,extra={},t=start+1000)=>{db.exec('BEGIN');try{const r=e.execute(id,e.settle(id,e.load(id),t),parseExtensionAction({action,...extra})??{action,...extra},t,crypto.randomUUID());db.exec('COMMIT');return r;}catch(err){db.exec('ROLLBACK');throw err;}};
+ const ok=(id,action,extra={},t)=>{const r=step(id,action,extra,t);assert.equal(r.status,200,r.error);return r.citizen;};
+ const bad=(id,action,extra={},t)=>assert.notEqual(step(id,action,extra,t).status,200);
+ const settle=(id,t)=>e.public(e.settle(id,e.load(id),t),id,t);
+ const conserved=()=>assert.equal(e.one('SELECT SUM(balance) AS n FROM accounts').n,MAX_BALANCE);
+ return {db,e,handle,step,ok,bad,settle,conserved};
+}
+test('verified property offense consumes municipal supply, cannot target others, and sanctions follow court deadlines',()=>{
+ const {e,ok,bad,settle,conserved}=fixture();
+ const startCash=e.load(A).cash;
+ let s=ok(A,'world-take-supply',{product:'food'},start+1000);
+ assert.equal(s.cash,startCash);assert.equal(s.life.inventory.hospitality,1);
+ const r=s.extensions.civicJustice.cases[0];assert.equal(r.kind,'property');assert.equal(r.status,'hearing');assert.ok(r.restitution>0);
+ assert.ok(civicJusticeMoveBlock(e,A));assert.ok(!JSON.stringify(r).includes(A));
+ bad(B,'cj-answer',{caseId:r.id,choice:'admit'},start+2000);
+ bad(A,'world-take-supply',{product:'food'},start+2000);
+ bad(A,'cj-pay',{caseId:r.id,amount:r.restitution},start+2000);
+ ok(A,'cj-answer',{caseId:r.id,choice:'admit'},start+2000);
+ const h=r.hearing;s=settle(A,h);assert.equal(s.extensions.civicJustice.cases[0].status,'decision');
+ const fine=s.extensions.civicJustice.cases[0].fine;
+ ok(A,'cj-appeal',{caseId:r.id},h+1000);
+ s=settle(A,h+1000+2*DAY);assert.equal(s.extensions.civicJustice.cases[0].fine,Math.floor(fine*.75));
+ assert.equal(s.extensions.civicJustice.cases[0].status,'sentence');
+ s=ok(A,'cj-service',{caseId:r.id},h+2*DAY+2000);
+ const unserved=s.extensions.civicJustice.cases[0];assert.equal(unserved.restitution,r.restitution);
+ bad(A,'cj-service',{caseId:r.id},h+2*DAY+3000);
+ s=ok(A,'cj-pay',{caseId:r.id,amount:unserved.fine+unserved.restitution},h+2*DAY+4000);
+ assert.equal(s.extensions.civicJustice.cases[0].status,'closed');assert.equal(civicJusticeMoveBlock(e,A),null);
+ conserved();
+});
+test('unpaid in-game transit changes location and creates verified fare restitution',()=>{
+ const {ok,conserved}=fixture();
+ const s=ok(A,'local-trip',{destination:'center',mode:'bus-unpaid'});
+ assert.equal(s.extensions.propertyWorld.location,'center');
+ assert.equal(s.extensions.civicJustice.cases[0].kind,'fare');
+ assert.equal(s.cash,25000);
+ conserved();
+});
+test('multi-heir probate protects liquid capital and distributes exactly once after review',()=>{
+ const {e,handle,ok,bad,conserved}=fixture();
+ bad(A,'probate-open',{confirmation:'voluntary-succession'});
+ const t=start+47*30*DAY+1000;
+ ok(A,'probate-designate',{person:handle(B),percent:60},t);
+ bad(A,'probate-designate',{person:handle(C),percent:50},t+1000);
+ ok(A,'probate-designate',{person:handle(C),percent:40},t+1000);
+ let s=ok(A,'probate-open',{confirmation:'voluntary-succession'},t+2000),r=s.extensions.civicJustice.estates[0];assert.equal(r.pool,15000);assert.equal(s.cash,10000);assert.equal(r.shares.length,2);
+ bad(B,'probate-claim',{estateId:r.id},t+3000);
+ bad(C,'probate-cancel',{estateId:r.id},t+3000);
+ ok(A,'probate-cancel',{estateId:r.id},t+3000);assert.equal(e.load(A).cash,25000);
+ s=ok(A,'probate-open',{confirmation:'voluntary-succession'},t+4000);r=s.extensions.civicJustice.estates[0];
+ const when=r.ready;
+ ok(B,'probate-claim',{estateId:r.id},when);assert.equal(e.load(B).cash,34000);
+ bad(B,'probate-claim',{estateId:r.id},when+1000);
+ ok(C,'probate-claim',{estateId:r.id},when+1000);assert.equal(e.load(C).cash,31000);
+ assert.equal(e.balance('probate:'+r.id),0);
+ bad(A,'probate-open',{confirmation:'voluntary-succession'},when+2000);
+ assert.equal(e.load(A).cash,10000);conserved();
+});
+test('probate consolidates banking and pay card with exact reconciliation and beneficiary decline refunds donor',()=>{
+ const {e,handle,ok,conserved}=fixture();const t=start+47*30*DAY+1000;
+ let c=e.load(A);c.cash=20000;c.bank=3000;c.accounts={'foundation-checking':{id:'foundation-checking',name:'Checking',balance:3000}};c.payCard=1000;c.checks={balance:1000,count:1};e.save(A,c,start);
+ ok(A,'probate-designate',{person:handle(B),percent:100},t);
+ const s=ok(A,'probate-open',{confirmation:'voluntary-succession'},t+1000),r=s.extensions.civicJustice.estates[0];
+ assert.equal(s.bank,0);assert.equal(s.payCard,0);assert.equal(s.checks.balance,0);
+ assert.equal(s.cash,10000);
+ ok(B,'probate-decline',{estateId:r.id},r.ready);assert.equal(e.load(A).cash,25000);conserved();
+});

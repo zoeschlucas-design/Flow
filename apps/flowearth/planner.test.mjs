@@ -1,0 +1,24 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {CityEconomy} from './economy.mjs';
+import {createCitizen,DAY} from './game.mjs';
+import {parsePlannerAction} from './planner.mjs';
+import {buildAgenda} from './agenda.mjs';
+const modules=Object.fromEntries(['work','rest','bank','raise','promotion','learning','pay','stat','benefits','assessment'].map(name=>[name,new WebAssembly.Module(readFileSync(new URL('./build/'+name+'.wasm',import.meta.url)))]));
+test('personal appointments are persisted and private and reminders derive from actual dates',()=>{
+ const db=new DatabaseSync(':memory:'),e=new CityEconomy({exec:(q,...a)=>db.prepare(q).all(...a)},modules),now=1700000000000,id='a'.repeat(64),other='b'.repeat(64);
+ e.init(now);e.import(id,createCitizen('Calendar Tester','brookfield',now),now);e.import(other,createCitizen('Other Citizen','brookfield',now),now);
+ const action=(a,t)=>e.execute(id,e.settle(id,e.load(id),t),parsePlannerAction(a)??a,t,crypto.randomUUID());
+ let r=action({action:'choose-job',jobId:'retail',payMethod:'check'},now+1000);assert.equal(r.status,200,r.error);
+ r=action({action:'planner-add',title:'Meet advisor',at:now+DAY},now+2000);assert.equal(r.status,200,r.error);
+ assert.equal(r.citizen.extensions.planner.appointments.length,1);assert.equal(e.public(e.load(other),other,now+2000).extensions.planner.appointments.length,0);
+ const agenda=buildAgenda(r.citizen,e.market('brookfield',now+2000),null,null),personal=agenda.find(x=>x.kind==='personal');
+ assert.equal(personal.title,'Meet advisor');assert.ok(agenda.some(x=>x.title==='Payday'&&x.at===r.citizen.employment.nextPayAt));
+ assert.equal(action({action:'planner-dismiss',target:personal.key},now+3000).status,200);
+ assert.ok(e.public(e.load(id),id,now+3000).extensions.planner.dismissed.includes(personal.key));
+ assert.equal(action({action:'planner-cancel',target:r.citizen.extensions.planner.appointments[0].id},now+4000).status,200);
+ assert.equal(e.public(e.load(id),id,now+4000).extensions.planner.appointments.length,0);
+ assert.equal(action({action:'planner-add',title:'Past',at:now},now+5000).status,409);
+});

@@ -1,4 +1,4 @@
-name: FlowEarth v0.16 federated government and manufacturing preview (paced smoke tests)
+name: FlowEarth v0.17 visual life hub, justice and communications preview
 on:
   push:
     branches: [feat/cloudflare-sdk]
@@ -27,7 +27,10 @@ jobs:
         run: node --test apps/flowearth/test.mjs apps/flowearth/*.test.mjs
       - name: Install pinned Cloudflare CLI without deployment credentials
         working-directory: apps/flowearth
-        run: npm install --no-save --package-lock=false --no-audit --no-fund wrangler@4.165.0
+        run: npm install --no-save --package-lock=false --no-audit --no-fund wrangler@4.165.0 playwright@1.52.0
+      - name: Install Chromium for desktop and mobile UI tests
+        working-directory: apps/flowearth
+        run: npx --no-install playwright install chromium
       - name: Validate Worker bundle
         working-directory: apps/flowearth
         run: npx --no-install wrangler deploy --dry-run --outdir build/worker
@@ -42,6 +45,14 @@ jobs:
             tail -n 80 "$RUNNER_TEMP/flowearth-local.log"
             exit 1
           fi
+          FLOWEARTH_SCREENSHOTS="$RUNNER_TEMP/flowearth-ui" node browser-smoke.mjs http://127.0.0.1:8787
+      - name: Save UI verification screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowearth-v017-ui-verification
+          path: ${{ runner.temp }}/flowearth-ui
+          if-no-files-found: ignore
       - name: Verify current preview version and existing workers.dev subdomain
         id: preflight
         env:
@@ -71,13 +82,13 @@ jobs:
               return data
           name = "flowearth-preview"
           # Guard against overwriting an unrelated or newer deployment.
-          # This update is explicitly based on our verified mobile network and dashboard preview.
+          # This update is explicitly based on our verified federated government and manufacturing preview.
           result = get("/workers/scripts/" + name + "/deployments").get("result") or {}
           deployments = result.get("deployments")
           if not isinstance(deployments, list) or not deployments:
               raise SystemExit("Existing preview deployment not found")
           versions = deployments[0].get("versions") or []
-          expected = "868c8afd-331c-4a21-992d-f0886bb2a218"
+          expected = "2a7af0ad-6770-41b5-9b6f-6635f4b4610c"
           if len(versions) != 1 or versions[0].get("version_id") != expected or versions[0].get("percentage") != 100:
               raise SystemExit("Preview version changed; refusing to overwrite")
           subdomain = (get("/workers/subdomain").get("result") or {}).get("subdomain")

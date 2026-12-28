@@ -26,7 +26,7 @@ const headers = { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'
 const json = (data, status=200) => Response.json(data,{status,headers});
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-async function body(request) {
+async function body(request,maxBytes=2048) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') || '')) throw new TypeError('JSON required.');
   const reader = request.body?.getReader();
   if (!reader) throw new TypeError('Request body required.');
@@ -37,7 +37,7 @@ async function body(request) {
       const {done,value} = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 2048) {
+      if (size > maxBytes) {
         await reader.cancel();
         throw new RangeError('Request too large.');
       }
@@ -400,9 +400,9 @@ export default {
       if (pathname==='/' && request.method==='GET') {
         const nonce=crypto.randomUUID().replaceAll('-','');
         return new Response(renderPage(nonce),{ headers:{...headers,'Content-Type':'text/html; charset=utf-8',
-          'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` } });
+          'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` } });
       }
-      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.16.0'});
+      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.17.0'});
       let session=readSession(request);
       if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS,college:COLLEGE,stats:STAT_NAMES,bankProducts:BANK_PRODUCTS,minStartup:MIN_STARTUP,rentals:RENTALS,lenders:LENDERS,extensions:extensionUI});
       if(pathname==='/api/trade/catalog'&&request.method==='GET'){
@@ -444,7 +444,7 @@ export default {
         if(request.method==='POST'){
           if(request.headers.get('origin')!==origin)return json({error:'Cross-origin requests are not accepted.'},403);
           try{
-            const input=await body(request);action=parseCommunication(input);commandId=input.commandId;
+            const input=await body(request,96000);action=parseCommunication(input);commandId=input.commandId;
             if(typeof commandId!=='string'||!uuid.test(commandId))throw new TypeError('A valid command identifier is required.');
             commandId=commandId.toLowerCase();
           }catch(error){return json({error:error.message},error instanceof RangeError?413:400);}

@@ -198,7 +198,7 @@ function finalizeDecision(e,r,now){
  }else e.exec('UPDATE claims SET status=? WHERE id=?',award?'adjudicated':'dismissed',r.source);
  return award;
 }
-function obligations(e,id,c,now){
+export function estateObligations(e,id,c,now){
  const j=c.justiceFamily;
  return !!(c.jobId||c.pendingPayroll?.length||c.payroll||c.life?.home||c.life?.arrears||c.life?.bonds?.length||c.finance?.loans?.length||j?.childArrears||j?.dependents?.some(x=>!x.adult)||e.businessList(id).length||
   c.propertyWorld?.properties?.length||c.propertyWorld?.vehicles?.length||c.life?.unemployment?.active||
@@ -365,8 +365,8 @@ export function justiceFamilyAction(e,id,c,a,now,newId){
   j.policy.active=false;e.exec('DELETE FROM jf_policy_roles WHERE owner=?',id);message='Legacy life policy cancelled; paid premiums are nonrefundable.';
  }else if(action==='jf-prepare-estate'){
   const w=e.one('SELECT beneficiary,percent FROM wills WHERE citizen=?',id);
-  if(!w||!available(e,w.beneficiary)||adultAge(j,now)<65||j.estateCompleted||e.one("SELECT id FROM jf_estates WHERE donor=? AND status='pending'",id))return fail('Legacy allocation requires age 65, a registered active beneficiary and no prior completed or pending allocation.');
-  if(obligations(e,id,n,now))return fail('Resolve all local estate obligations and dependent care before allocating a legacy cash pool.');
+  if(!w||!available(e,w.beneficiary)||adultAge(j,now)<65||j.estateCompleted||e.one("SELECT id FROM probate_cases WHERE donor=? AND status IN ('review','distribution','completed')",id)||e.one("SELECT id FROM jf_estates WHERE donor=? AND status='pending'",id))return fail('Legacy allocation requires age 65, a registered active beneficiary and no prior completed or pending allocation.');
+  if(estateObligations(e,id,n,now))return fail('Resolve all local estate obligations and dependent care before allocating a legacy cash pool.');
   const amount=assess(e,a.amount,w.percent*100),p=j.policy,role=e.one('SELECT beneficiary FROM jf_policy_roles WHERE owner=?',id);
   const insurance=a.insurance==='include'?(p?.active&&p.paid>=12&&role?.beneficiary===w.beneficiary?plans.find(x=>x.id===p.plan).benefit:null):0;
   if(insurance==null)return fail('The legacy policy must be active, paid for at least 12 periods, and share the will beneficiary.');
@@ -380,7 +380,7 @@ export function justiceFamilyAction(e,id,c,a,now,newId){
   const accept=action==='jf-answer-estate'&&a.choice==='accept';
   const donor=r.donor===id?n:editable(settled(e,r.donor,now),now),dj=donor.justiceFamily;
   if(accept){
-   if(obligations(e,r.donor,donor,now)||n.cash+r.amount+r.insurance>MAX_BALANCE||!e.canTransfer(estateEscrow(r.id),wallet(id),r.amount+r.insurance))return fail('Resolve donor obligations and available balance before accepting this allocation.');
+   if(estateObligations(e,r.donor,donor,now)||n.cash+r.amount+r.insurance>MAX_BALANCE||!e.canTransfer(estateEscrow(r.id),wallet(id),r.amount+r.insurance))return fail('Resolve donor obligations and available balance before accepting this allocation.');
    e.transfer(estateEscrow(r.id),wallet(id),r.amount+r.insurance,now,'consensual legacy distribution');n.cash+=r.amount+r.insurance;dj.estateCompleted=true;
    if(dj.policy?.active){dj.policy.active=false;delete dj.policy.reservation;e.exec('DELETE FROM jf_policy_roles WHERE owner=?',r.donor);}
    note(donor,'estate','Beneficiary accepted voluntary legacy allocation.',now);e.save(r.donor,donor,now);e.exec("UPDATE jf_estates SET status='accepted' WHERE id=?",r.id);message='Voluntary legacy distribution accepted and paid. No citizen was terminated.';

@@ -8,9 +8,9 @@ export const PHONES=Object.freeze([
  {id:'premium',name:'Cedar Pro',price:44900,description:'Premium smartphone'}
 ]);
 export const PLANS=Object.freeze([
- {id:'starter',name:'Pioneer Mobile Starter',price:1200,messages:60,posts:15},
- {id:'everyday',name:'Horizon Wireless Everyday',price:3000,messages:250,posts:100},
- {id:'unlimited',name:'Summit Connect Max',price:5500,messages:1000,posts:400}
+ {id:'starter',name:'Pioneer Mobile Starter',price:1200,messages:60,posts:15,calls:10},
+ {id:'everyday',name:'Horizon Wireless Everyday',price:3000,messages:250,posts:100,calls:50},
+ {id:'unlimited',name:'Summit Connect Max',price:5500,messages:1000,posts:400,calls:200}
 ]);
 const wallet=id=>'wallet:'+id,retail='mobile-device-retailer',carrier='mobile-service-carrier';
 const actions=new Set(['mobile-buy-phone','mobile-start-plan','mobile-auto-renew']);
@@ -71,9 +71,9 @@ export function mobileAction(e,id,c,a,now,newId){
 export function mobilePublic(e,id,c,now){
  const m=c.mobile??{},p=m.plan,active=!!(p?.status==='active'&&p.paidThrough>now);
  const device=m.device?{...m.device,name:model(m.device.model).name}:null;
- return {device,number:m.number??null,plan:p?{...p,name:plans(p.id).name,price:plans(p.id).price,messages:plans(p.id).messages,posts:plans(p.id).posts}:null,active,summary:device?[device.name+' · '+m.number,p?(plans(p.id).name+' · '+(active?'Active through '+date(p.paidThrough):p.status)+' · '+(p.autoRenew?'Auto-renew on':'Auto-renew off')):'No mobile service.']:['No phone owned. Visit the phone shop.']};
+ return {device,number:m.number??null,plan:p?{...p,name:plans(p.id).name,price:plans(p.id).price,messages:plans(p.id).messages,posts:plans(p.id).posts,calls:plans(p.id).calls}:null,active,summary:device?[device.name+' · '+m.number,p?(plans(p.id).name+' · '+(active?'Active through '+date(p.paidThrough):p.status)+' · '+(p.autoRenew?'Auto-renew on':'Auto-renew off')):'No mobile service.']:['No phone owned. Visit the phone shop.']};
 }
-export function mobileMarket(){return {phones:PHONES,plans:PLANS,summary:[...PHONES.map(p=>p.name+' · '+money(p.price)+' · '+p.description),...PLANS.map(p=>p.name+' · '+money(p.price)+'/30 days · '+p.messages+' messages · '+p.posts+' posts')]};}
+export function mobileMarket(){return {phones:PHONES,plans:PLANS,summary:[...PHONES.map(p=>p.name+' · '+money(p.price)+' · '+p.description),...PLANS.map(p=>p.name+' · '+money(p.price)+'/30 days · '+p.messages+' messages · '+p.posts+' posts · '+p.calls+' call requests')]};}
 export function mobileMoveBlock(){return null;}
 const select=(key,label,options)=>({key,label,type:'select',options:options.map(([value,label])=>({value,label}))});
 export const mobileUI=[{area:'phone',title:'Phone shop & mobile service',description:'Buy a smartphone, trade in your current model, and activate prepaid monthly service using simulated cash. Service follows your citizen when you move.',summaryKey:'summary',marketSummaryKey:'summary',actions:[
