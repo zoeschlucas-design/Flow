@@ -11,6 +11,11 @@ const screen=async name=>{if(dir){await mkdir(dir,{recursive:true});await page.s
 try{
  await page.goto(base,{waitUntil:'domcontentloaded'});
  await page.locator('#onboarding:not([hidden])').waitFor({timeout:30000});
+ await screen('desktop-sign-in');
+ const email='browser-'+crypto.randomUUID()+'@example.invalid',password=crypto.randomUUID()+'-preview';
+ await page.locator('#email-register-email').fill(email);await page.locator('#email-register-password').fill(password);await page.locator('#email-register-confirm').fill(password);
+ await page.locator('#email-register-form button[type=submit]').click();
+ await page.locator('#auth-signed:not([hidden])').waitFor({timeout:30000});
  await page.locator('#name').fill('Visual Preview Citizen');await page.locator('#register button[type=submit]').click();
  await page.locator('#game:not([hidden])').waitFor();
  await page.getByText('Welcome, Visual Preview Citizen',{exact:true}).waitFor();
@@ -80,5 +85,16 @@ try{
  assert.equal(await page.locator('section[data-panel="Employment"]').isVisible(),false);
  assert.equal(await page.locator('section[data-panel="Employer payroll app"]').isVisible(),true);
  await noOverflow();await screen('mobile-payroll');
- assert.deepEqual(errors,[]);console.log('PASS desktop and 390px browser UI: session, actual map travel, isometric walk, saved checkpoint, purchased clothing and persisted appearance, calendar, phone, focused payroll and no overflow');
+ // A second device must restore the same authoritative character.
+ const second=await browser.newContext({viewport:{width:390,height:844},ignoreHTTPSErrors:new URL(base).hostname==="127.0.0.1"});
+ const login=await second.newPage();login.on('pageerror',e=>errors.push(e.message));await login.goto(base);
+ await login.locator('#onboarding:not([hidden])').waitFor();await login.locator('#email-login-form').waitFor();
+ assert.ok(await login.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ if(dir)await login.screenshot({path:join(dir,'mobile-sign-in.png'),fullPage:false});
+ await login.locator('#email-login-email').fill(email);await login.locator('#email-login-password').fill(password);await login.locator('#email-login-form button[type=submit]').click();
+ await login.getByText('Welcome, Visual Preview Citizen',{exact:true}).waitFor({timeout:30000});
+ const loggedIn=await login.evaluate(async()=>await (await fetch('/api/citizen')).json());
+ assert.equal(loggedIn.account.email,email);assert.equal(loggedIn.citizen.extensions.exploration.avatar.outfit,'denim');assert.equal(loggedIn.citizen.accountProtected,true);
+ await second.close();
+ assert.deepEqual(errors,[]);console.log('PASS desktop and 390px browser UI: email registration and second-device sign-in, actual map travel, isometric walk, saved checkpoint, purchased clothing and persisted appearance, calendar, phone, focused payroll and no overflow');
 }catch(error){console.error('Current browser status:',await page.locator('#status').textContent(),'Error:',await page.locator('#error').textContent());await screen('browser-failure');throw error;}finally{await browser.close();}

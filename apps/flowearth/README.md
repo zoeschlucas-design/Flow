@@ -1,4 +1,4 @@
-# FlowEarth early access — v0.18
+# FlowEarth early access — v0.19
 
 FlowEarth is the first app powered by FlowEngine. Ten independently compiled Flow rules execute as WebAssembly through the Cloudflare SDK; the application host controls the clock, storage, job and bank catalogs, schedules, identity and user interface. SQLite-backed city Durable Objects now own canonical citizen state, company accounts, employer budgets, and a double-entry journal. The original citizen DO acts as a session router; immutable prior snapshots are idempotently imported with balances and unpaid wages intact. Each city is an independent shard.
 
@@ -109,3 +109,12 @@ The preview CI builds and tests locally in Workers, verifies the active Worker v
 - The player can explicitly save a street checkpoint; the server validates that it is walkable and lies in the real current district. New cities/districts use their default spawn, not a stale checkpoint. Stepping around the map is a presentation-layer activity; crossing districts still invokes the existing authoritative transportation and energy/fare mechanics. Existing service links remain accessible without forced walking.
 - The calendar is embedded as literal browser source (not serialized from a function after bundling), eliminating the bundler helper leak. CI tests use HTTPS with the secure production cookie unchanged, verify real browser persistence and inspect desktop and mobile UI before deployment.
 - Buildings open service interfaces; full interior scenes, player-versus-player positions, vehicle movement animation, customized property interiors and spatial networking are not yet implemented. This release is an accessible first visual layer, not a continuous shared 3D world.
+
+
+## Email accounts (v0.19)
+
+- Register a private email/password account before creating a citizen, or link an existing guest or recovery-protected citizen from Account & security. Existing guests and recovery sessions are preserved.
+- The email directory uses one SQLite Durable Object per normalized address, plus separate hashed-IP rate-limit actors. Reservations survive interrupted cross-object account attachment. Scrypt (N=16384, r=8, p=5) stores only individually salted password verifiers; the citizen object holds private email association and hashed session/recovery secrets. Passwords are never returned to clients or stored as plaintext.
+- Login rotates the single active 30-day secure, HttpOnly, SameSite=Strict session; logout revokes it. Each email has one citizen and public game catalogs contain no email addresses. A different browser citizen cannot silently be overwritten by login.
+- Optional recovery codes remain available, including for linked accounts. They restore access but do not yet offer password changes. In this preview the email is an unverified login identifier only: email delivery, ownership verification, password reset and account deletion workflows require a subsequent release before public production onboarding. No Discord dependencies or shared KinkVault credentials.
+- Local and deployed smoke tests use synthetic, non-deliverable email addresses. The Chromium browser test creates an email account and restores the same character on a second browser context.

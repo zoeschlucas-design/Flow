@@ -1,6 +1,7 @@
 name = "flowearth-preview"
 main = "worker.mjs"
 compatibility_date = "2026-11-25"
+compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 preview_urls = false
 
@@ -35,3 +36,11 @@ class_name = "WorldGovernment"
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["WorldGovernment"]
+
+[[durable_objects.bindings]]
+name = "EMAIL_DIRECTORY"
+class_name = "EmailDirectory"
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["EmailDirectory"]

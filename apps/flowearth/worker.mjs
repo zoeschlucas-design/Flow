@@ -18,7 +18,9 @@ import { CityEconomy, parseBusinessAction, MIN_STARTUP } from './economy.mjs';
 import {parseTradeAction,tradeListings,tradePolicy,quoteTrade,prepareTrade,fulfillTrade,finishTrade,cancelTrade} from './trade.mjs';
 import {CommunicationStore,parseCommunication,communicationDigest} from './communications.mjs';
 import {WorldGovernmentStore,parseWorldGovernment} from './world-government.mjs';
-import {parseSession,parseRecoveryCode,authorizeAccount,prepareAccount,activateAccount,recoverAccount,logoutAccount} from './account.mjs';
+import {parseSession,parseRecoveryCode,authorizeAccount,prepareAccount,activateAccount,recoverAccount,logoutAccount,accountStatus,attachEmail,loginEmail} from './account.mjs';
+
+import {parseCredentials,privateKey,takeAttempt,emailCommand} from './email-auth.mjs';
 
 const modules = { work, rest, bank, raise, promotion, learning, pay, stat, benefits, assessment };
 const cookieName = '__Host-flowearth';
@@ -223,11 +225,14 @@ export class Citizen extends DurableObject {
         else if(path==='/account/prepare')result=await prepareAccount(storage,input.route,token,now);
         else if(path==='/account/activate')result=await activateAccount(storage,input.code,token,now);
         else if(path==='/account/logout')result=await logoutAccount(storage,token,now);
+        else if(path==='/account/email-attach')result=await attachEmail(storage,input,token,now);
+        else if(path==='/account/email-login')result=await loginEmail(storage,input,now);
+        else if(path==='/account/status')result={status:200,...await accountStatus(storage,token,now)};
         else return json({error:'Not found.'},404);
         const {status,...payload}=result;return json(payload,status);
       });
     }
-    if(!(await authorizeAccount(this.ctx.storage,token)))return json({error:'This citizen is protected. Sign in using your saved recovery code.'},401);
+    if(!(await authorizeAccount(this.ctx.storage,token)))return json({error:'This citizen is protected. Sign in with your email or saved recovery code.'},401);
     if(path==='/government'&&request.method==='POST'){
       if(await this.ctx.storage.get('move')||await this.ctx.storage.get('trade'))return json({error:'Complete your pending transaction first.'},409);
       const input=await request.json(),current=await this.forward('/state');if(!current.ok)return current;
@@ -383,6 +388,26 @@ export class WorldGovernment extends DurableObject {
   return this.ctx.storage.transactionSync(()=>{const {status,...payload}=this.government.command(input.actor,action,input.commandId,Date.now(),crypto.randomUUID());return json(payload,status);});
  }
 }
+// Internal only: address and request-rate actors share a class, but
+// use separate namespaced sharding keys. Passwords never reach citizen storage.
+export class EmailDirectory extends DurableObject {
+ async fetch(request){
+  const path=new URL(request.url).pathname,input=await request.json();
+  return this.ctx.blockConcurrencyWhile(async()=>{
+   if(path==='/limit'){
+    const ok=await takeAttempt(this.ctx.storage,Date.now(),45);
+    return json({ok},ok?200:429);
+   }
+   if(path!=='/email')return json({error:'Not found.'},404);
+   const result=await emailCommand(this.ctx.storage,input,async(route,action,data,token)=>{
+    const response=await this.env.CITIZENS.get(this.env.CITIZENS.idFromName(route)).fetch('https://citizen.internal/account/'+action,{method:'POST',headers:authHeaders({token}),body:JSON.stringify(data)});
+    return {status:response.status,...await response.json()};
+   },Date.now());
+   const {status,...payload}=result;
+   return json(payload,status);
+  });
+ }
+}
 function readSession(request) {
   const match=(request.headers.get('cookie')||'').split(';').map(c=>c.trim()).find(c=>c.startsWith(cookieName+'='));
   return parseSession(match?.slice(cookieName.length+1));
@@ -402,8 +427,30 @@ export default {
         return new Response(renderPage(nonce),{ headers:{...headers,'Content-Type':'text/html; charset=utf-8',
           'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` } });
       }
-      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.18.0'});
+      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.19.0'});
       let session=readSession(request);
+      if(pathname==='/api/account/status'&&request.method==='GET'){
+        if(!session)return json({signedIn:false,email:null,hasRecovery:false});
+        const result=await env.CITIZENS.get(env.CITIZENS.idFromName(session.route)).fetch('https://citizen.internal/account/status',{method:'POST',headers:authHeaders(session),body:'{}'});
+        if(!result.ok)return result;
+        const status=await result.json();
+        return json({signedIn:status.protected&&status.authorized,email:status.email,hasRecovery:status.hasRecovery,locked:status.protected&&!status.authorized});
+      }
+      if(request.method==='POST'&&['/api/account/register','/api/account/login'].includes(pathname)){
+        if(request.headers.get('origin')!==origin)return json({error:'Cross-origin requests are not accepted.'},403);
+        let credentials,input;
+        try{input=await body(request);}catch(error){return json({error:'Invalid account request.'},error instanceof RangeError?413:400);}
+        try{credentials=parseCredentials(input);}catch(error){return json({error:error.message},400);}
+        const ipKey=await privateKey('auth-ip',request.headers.get('CF-Connecting-IP')||'local');
+        const directory=name=>env.EMAIL_DIRECTORY.get(env.EMAIL_DIRECTORY.idFromName(name));
+        const rate=await directory('ip:'+ipKey).fetch('https://identity.internal/limit',{method:'POST',body:'{}'});
+        if(!rate.ok)return json({error:'Too many sign-in attempts. Try again in 15 minutes.'},429);
+        const key=await privateKey('email',credentials.email);
+        const result=await directory('email:'+key).fetch('https://identity.internal/email',{method:'POST',body:JSON.stringify({...credentials,key,session,operation:pathname.endsWith('/register')?'register':'login'})});
+        if(!result.ok)return result;
+        const {route,sessionToken}=await result.json();
+        return withCookie(json({signedIn:true,email:credentials.email,verified:false}),cookieFor({route,token:sessionToken}));
+      }
       if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS,college:COLLEGE,stats:STAT_NAMES,bankProducts:BANK_PRODUCTS,minStartup:MIN_STARTUP,rentals:RENTALS,lenders:LENDERS,extensions:extensionUI});
       if(pathname==='/api/trade/catalog'&&request.method==='GET'){
         const params=new URL(request.url).searchParams,buyer=params.get('buyerCity'),supplier=params.get('supplierCity'),quantity=Number(params.get('quantity')??1);
@@ -422,7 +469,15 @@ export default {
       if (pathname==='/api/citizen' && request.method==='GET') {
         if (!session) return json({citizen:null});
         const result=await env.CITIZENS.get(env.CITIZENS.idFromName(session.route)).fetch('https://citizen.internal/state',{headers:authHeaders(session)});
-        return result.status===401?json({citizen:null,accountLocked:true}):result;
+        if(result.status===401)return json({citizen:null,accountLocked:true});
+        if(!result.ok||!session.token)return result;
+        const payload=await result.json();
+        const status=await env.CITIZENS.get(env.CITIZENS.idFromName(session.route)).fetch('https://citizen.internal/account/status',{method:'POST',headers:authHeaders(session),body:'{}'});
+        if(!status.ok)return status;
+        const account=await status.json();
+        if(!account.authorized)return json({citizen:null,accountLocked:true});
+        return json({...payload,account:{signedIn:account.protected,email:account.email,hasRecovery:account.hasRecovery}});
+
       }
       if(pathname==='/api/residency-terms'&&request.method==='GET'){
         const params=new URL(request.url).searchParams,from=params.get('from'),to=params.get('to');

@@ -12,7 +12,7 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.18.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.19.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
@@ -29,6 +29,46 @@ const unauth=await req('/api/citizen');assert.deepEqual(await unauth.json(),{cit
 const forbidden=await req('/api/citizen','POST',{name:'Preview Tester',cityId:'brookfield'},false,{Origin:'https://invalid.example'});
 assert.equal(forbidden.status,403);
 console.log('PASS session isolation and cross-origin rejection');
+// Synthetic addresses only; do not print passwords, recovery codes or cookies.
+const authEmail='smoke-'+crypto.randomUUID()+'@example.invalid',authPassword=crypto.randomUUID()+'-private-preview';
+const credentials={email:authEmail,password:authPassword};
+assert.equal((await req('/api/account/register','POST',credentials,false,{Origin:'https://invalid.example'})).status,403);
+const emailRegister=await req('/api/account/register','POST',credentials,false);
+assert.equal(emailRegister.status,200);
+assert.deepEqual(await emailRegister.json(),{signedIn:true,email:authEmail,verified:false});
+const emailCookie=emailRegister.headers.get('set-cookie')?.split(';')[0];assert.match(emailCookie,/^__Host-flowearth=[a-f0-9-]{36}\.[a-f0-9]{64}$/);
+cookie=emailCookie;
+const emptyAccount=await (await req('/api/citizen')).json();assert.equal(emptyAccount.citizen,null);assert.equal(emptyAccount.account.email,authEmail);
+assert.equal((await req('/api/account/register','POST',credentials,false)).status,409);
+assert.equal((await req('/api/account/login','POST',{...credentials,password:authPassword+'x'},false)).status,401);
+const emailCitizen=await req('/api/citizen','POST',{name:'Email Preview Citizen',cityId:'brookfield'});
+assert.equal(emailCitizen.status,201);const emailState=(await emailCitizen.json()).citizen;
+assert.equal(emailState.accountProtected,true);
+const emailLogin=await req('/api/account/login','POST',{...credentials,email:authEmail.toUpperCase()},false);
+assert.equal(emailLogin.status,200);const loginCookie=emailLogin.headers.get('set-cookie')?.split(';')[0];assert.ok(loginCookie!==emailCookie);
+assert.equal((await (await req('/api/citizen')).json()).accountLocked,true);
+cookie=loginCookie;
+assert.equal((await (await req('/api/citizen')).json()).citizen.life.person.handle,emailState.life.person.handle);
+const emailRecovery=await req('/api/account/prepare','POST',{});assert.equal(emailRecovery.status,200);
+const emailCode=(await emailRecovery.json()).code;
+const emailActivate=await req('/api/account/activate','POST',{code:emailCode});assert.equal(emailActivate.status,200);cookie=emailActivate.headers.get('set-cookie').split(';')[0];
+const linkedStatus=await (await req('/api/account/status')).json();assert.equal(linkedStatus.email,authEmail);assert.equal(linkedStatus.hasRecovery,true);
+assert.equal((await req('/api/account/logout','POST',{})).status,200);
+assert.equal((await (await req('/api/citizen')).json()).accountLocked,true);
+cookie='';
+const guestLink=await req('/api/citizen','POST',{name:'Existing Guest Email Link',cityId:'brookfield'});assert.equal(guestLink.status,201);cookie=guestLink.headers.get('set-cookie').split(';')[0];
+const priorGuest=cookie,priorState=(await guestLink.json()).citizen;
+const linkEmail='link-'+crypto.randomUUID()+'@example.invalid';
+const link=await req('/api/account/register','POST',{email:linkEmail,password:authPassword});assert.equal(link.status,200);
+const guestLinkedCookie=link.headers.get('set-cookie').split(';')[0];
+assert.equal((await (await req('/api/citizen')).json()).accountLocked,true);
+cookie=guestLinkedCookie;
+assert.equal((await (await req('/api/citizen')).json()).citizen.life.person.handle,priorState.life.person.handle);
+assert.equal((await req('/api/account/login','POST',credentials)).status,409);
+assert.equal((await req('/api/account/logout','POST',{})).status,200);
+cookie='';
+console.log('PASS email registration before citizen creation, private normalized login, duplicate and wrong password rejection, session rotation, backup recovery, guest linking and account separation');
+
 const register=await req('/api/citizen','POST',{name:'Preview Tester',cityId:'brookfield'});
 assert.equal(register.status,201);
 cookie=register.headers.get('set-cookie')?.split(';')[0]||'';

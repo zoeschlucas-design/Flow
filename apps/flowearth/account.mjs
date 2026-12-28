@@ -19,14 +19,14 @@ export function parseRecoveryCode(code){
  if(prefix!=='FE1'||!UUID.test(route)||!HEX.test(secret)||rest.length)return null;
  return {route:route.toLowerCase(),secret:secret.toLowerCase()};
 }
-const denied=()=>({status:401,error:'Invalid or expired account session. Use your saved recovery code.'});
+const denied=()=>({status:401,error:'Invalid or expired account session. Sign in with your email or saved recovery code.'});
 async function tokenDigest(token){return typeof token==='string'&&HEX.test(token)?digest('session',token.toLowerCase()):null;}
 function authorized(auth,hash,now){return !auth?!hash:auth.sessionExpiresAt>now&&equal(auth.sessionHash,hash);}
 export async function authorizeAccount(storage,token,now=Date.now()){
  return authorized(await storage.get('auth'),await tokenDigest(token),now);
 }
 export async function accountStatus(storage,token,now=Date.now()){
- const auth=await storage.get('auth');return {protected:!!auth,authorized:authorized(auth,await tokenDigest(token),now),sessionExpiresAt:auth?.sessionExpiresAt??null};
+ const auth=await storage.get('auth'),allowed=authorized(auth,await tokenDigest(token),now);return {protected:!!auth,authorized:allowed,sessionExpiresAt:allowed?auth?.sessionExpiresAt??null:null,email:allowed?auth?.email??null:null,hasRecovery:allowed&&!!auth?.recoveryHash};
 }
 export async function prepareAccount(storage,route,token,now){
  if(!UUID.test(route))return {status:400,error:'Invalid account route.'};
@@ -45,7 +45,7 @@ export async function activateAccount(storage,input,token,now){
   if(!authorized(await tx.get('auth'),oldHash,now))return denied();
   const pending=await tx.get('auth_pending');
   if(!pending||pending.expiresAt<=now||pending.route!==candidate.route||!equal(pending.recoveryHash,recoveryHash))return {status:409,error:'Recovery setup expired or code does not match. Prepare a new code.'};
-  await tx.put('auth',{route:candidate.route,recoveryHash,sessionHash,sessionExpiresAt:now+SESSION_MS,activatedAt:now});
+  await tx.put('auth',{...await tx.get('auth'),route:candidate.route,recoveryHash,sessionHash,sessionExpiresAt:now+SESSION_MS,activatedAt:now});
   await tx.delete('auth_pending');await tx.delete('auth_failures');
   return {status:200,sessionToken,protected:true};
  });
@@ -71,5 +71,29 @@ export async function logoutAccount(storage,token,now){
  return storage.transaction(async tx=>{
   const auth=await tx.get('auth');if(!auth||!authorized(auth,hash,now))return denied();
   await tx.put('auth',{...auth,sessionHash:null,sessionExpiresAt:0});await tx.delete('auth_pending');return {status:200,protected:true};
+ });
+}
+
+// Called only by the internal email directory after reserving an address
+// or proving its password. Never accept these operations from public HTTP.
+export async function attachEmail(storage,input,token,now){
+ const oldHash=await tokenDigest(token),sessionToken=fresh(),sessionHash=await digest('session',sessionToken);
+ return storage.transaction(async tx=>{
+  const auth=await tx.get('auth');
+  if(!authorized(auth,oldHash,now))return denied();
+  if(auth?.emailKey)return {status:409,error:'This account already has an email login.'};
+  await tx.put('auth',{...auth,route:input.route,email:input.email,emailKey:input.key,sessionHash,sessionExpiresAt:now+SESSION_MS,activatedAt:auth?.activatedAt??now});
+  await tx.delete('auth_pending');await tx.delete('auth_failures');
+  return {status:200,sessionToken,protected:true};
+ });
+}
+export async function loginEmail(storage,input,now){
+ const sessionToken=fresh(),sessionHash=await digest('session',sessionToken);
+ return storage.transaction(async tx=>{
+  const auth=await tx.get('auth');
+  if(!auth||auth.route!==input.route||!equal(auth.emailKey,input.key))return {status:409,error:'Email account setup is incomplete.'};
+  await tx.put('auth',{...auth,sessionHash,sessionExpiresAt:now+SESSION_MS});
+  await tx.delete('auth_pending');await tx.delete('auth_failures');
+  return {status:200,sessionToken,protected:true};
  });
 }
