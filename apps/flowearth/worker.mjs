@@ -15,6 +15,8 @@ import { renderPage } from './ui.mjs';
 import { parseFinanceAction,LENDERS } from './finance.mjs';
 import { parseLifeAction, RENTALS, prepareMove, acceptMove, finishMove, cancelMove, pendingMove } from './life.mjs';
 import { CityEconomy, parseBusinessAction, MIN_STARTUP } from './economy.mjs';
+import {parseTradeAction,tradeListings,tradePolicy,quoteTrade,prepareTrade,fulfillTrade,finishTrade,cancelTrade} from './trade.mjs';
+import {parseSession,parseRecoveryCode,authorizeAccount,prepareAccount,activateAccount,recoverAccount,logoutAccount} from './account.mjs';
 
 const modules = { work, rest, bank, raise, promotion, learning, pay, stat, benefits, assessment };
 const cookieName = '__Host-flowearth';
@@ -45,7 +47,7 @@ async function body(request) {
   } finally { reader.releaseLock(); }
 }
 
-const parseCommand=input=>{if(input.action==='relocate'){if(!validCity(input.destination))throw new TypeError('Choose a destination city.');return {action:'relocate',destination:input.destination};}return parseBusinessAction(input)??parseLifeAction(input)??parseFinanceAction(input)??parseExtensionAction(input)??parseAction(input);};
+const parseCommand=input=>{if(input.action==='relocate'){if(!validCity(input.destination))throw new TypeError('Choose a destination city.');return {action:'relocate',destination:input.destination};}return parseBusinessAction(input)??parseLifeAction(input)??parseFinanceAction(input)??parseExtensionAction(input)??parseTradeAction(input)??parseAction(input);};
 const validCity=id=>CITIES.some(c=>c.id===id);
 
 // The original citizen DO remains the stable identity/session router. Its old
@@ -89,12 +91,13 @@ export class Citizen extends DurableObject {
     return this.ctx.blockConcurrencyWhile(async()=>{
       const route=await this.ctx.storage.transaction(async tx=>{
         const seed=await tx.get('citizen'),home=await tx.get('homeCity');
+        if(await tx.get('trade'))return null;
         const old=await tx.get('move');if(old)return old;
         if(!seed||!(await tx.get('imported'))||destination===(home??seed.cityId))return null;
         const move={id:crypto.randomUUID(),source:home??seed.cityId,destination};await tx.put('move',move);
         await tx.setAlarm(Date.now()+60000);return move;
       });
-      if(!route)return json({error:'Choose a different destination after registering your citizen.'},409);
+      if(!route)return json({error:'Choose a different destination after registering, and resolve any order in progress.'},409);
       const error=await this.resumeMove();if(error)return error;
       return this.forward('/state');
     });
@@ -114,27 +117,106 @@ export class Citizen extends DurableObject {
     const response=await stub.fetch('https://economy.internal'+path,{method:'POST',body:JSON.stringify({id:this.ctx.id.toString(),initial:route.initial,action:input})});
     if(response.ok){
       await this.ctx.storage.transaction(async tx=>{
-        await tx.put('imported',true);if(!(await tx.get('move')))await tx.deleteAlarm();
+        await tx.put('imported',true);if(!(await tx.get('move'))&&!(await tx.get('trade')))await tx.deleteAlarm();
       });
     }
     return response;
   }
+  async clearTrade(phase=null,error=null){
+    await this.ctx.storage.transaction(async tx=>{
+      const order=await tx.get('trade');
+      if(order&&phase){const old=await tx.get('trade_recent')??[];await tx.put('trade_recent',[{id:order.id,command:order.command,phase,error},...old.filter(x=>x.id!==order.id)].slice(0,128));}
+      await tx.delete('trade');if(!(await tx.get('move')))await tx.deleteAlarm();
+    });
+  }
+  async resumeTrade(){
+    const order=await this.ctx.storage.get('trade');if(!order)return null;
+    await this.ctx.storage.setAlarm(Date.now()+60000);
+    const args={orderId:order.id,command:order.command};
+    const reserved=await this.cityCall(order.source,'/trade-prepare',args);
+    if(!reserved.ok){if(reserved.status<500){const result=await reserved.clone().json();await this.clearTrade(reserved.status===429?null:'rejected',result.error??'Order rejected.');}return reserved;}
+    const reservation=await reserved.json();
+    if(reservation.phase==='completed'){await this.clearTrade('completed');return null;}
+    if(reservation.phase!=='reserved')return json({error:'Order reservation is recovering.'},503);
+    const sent=await this.cityCall(order.command.supplierCity,'/trade-fulfill',{orderId:order.id,dispatch:reservation.dispatch});
+    const receipt=await sent.json();
+    if(!sent.ok){
+      if(sent.status===409&&receipt.phase==='rejected'){
+        const refunded=await this.cityCall(order.source,'/trade-cancel',{orderId:order.id,error:receipt.error});
+        if(!refunded.ok)return refunded;
+        await this.clearTrade('rejected',receipt.error);
+        const current=await this.forward('/state');
+        return json({error:receipt.error,citizen:current.ok?(await current.json()).citizen:undefined},409);
+      }
+      // Do not release a reservation on an ambiguous failure. A retry reads
+      // the supplier's durable receipt before deciding whether to refund.
+      return json({error:'Order dispatch is recovering; refresh to retry.'},503);
+    }
+    if(receipt.phase!=='accepted')return json({error:'Order receipt is recovering.'},503);
+    const finished=await this.cityCall(order.source,'/trade-finish',{orderId:order.id,receipt});
+    if(!finished.ok)return json({error:'Order settlement is recovering; refresh to retry.'},503);
+    await this.clearTrade('completed');return null;
+  }
+  async orderTrade(input){
+    return this.ctx.blockConcurrencyWhile(async()=>{
+      const order=await this.ctx.storage.transaction(async tx=>{
+        if(await tx.get('move'))return null;
+        const old=await tx.get('trade');
+        const command=parseTradeAction(input);
+        const id=input.commandId??crypto.randomUUID();
+        if(old)return old.id===id&&JSON.stringify(old.command)===JSON.stringify(command)?old:null;
+        const prior=(await tx.get('trade_recent')??[]).find(x=>x.id===id);
+        if(prior)return JSON.stringify(prior.command)===JSON.stringify(command)?{replay:prior}:null;
+        const seed=await tx.get('citizen');if(!seed||!(await tx.get('imported')))return null;
+        const source=(await tx.get('homeCity'))??seed.cityId;
+        if(source===command.supplierCity)return null;
+        const next={id,source,command};await tx.put('trade',next);await tx.setAlarm(Date.now()+60000);return next;
+      });
+      if(!order)return json({error:'Create a citizen, choose a remote supplier and resolve any transaction in progress. Request identifiers cannot be reused for different terms.'},409);
+      if(order.replay){if(order.replay.phase==='rejected')return json({error:order.replay.error,replayed:true},409);const current=await this.forward('/state');return current.ok?json({...await current.json(),replayed:true}):current;}
+      const error=await this.resumeTrade();if(error)return error;
+      return this.forward('/state');
+    });
+  }
   async alarm(){
+    if(await this.ctx.storage.get('trade')){const error=await this.ctx.blockConcurrencyWhile(()=>this.resumeTrade());if(error&&await this.ctx.storage.get('trade'))throw new Error('Trade settlement must be retried');return;}
     if(await this.ctx.storage.get('move')){const error=await this.ctx.blockConcurrencyWhile(()=>this.resumeMove());if(error&&await this.ctx.storage.get('move'))throw new Error('Relocation must be retried');return;}
     const response=await this.forward('/state');
     if(!response.ok)throw new Error('Citizen migration must be retried');
   }
+  async present(response){
+    if(!response.ok)return response;
+    const payload=await response.json();if(payload.citizen)payload.citizen.accountProtected=!!(await this.ctx.storage.get('auth'));
+    return json(payload,response.status);
+  }
   async fetch(request){
-    const path=new URL(request.url).pathname;
+    const path=new URL(request.url).pathname,token=request.headers.get('X-FlowEarth-Session');
+    if(path.startsWith('/account/')&&request.method==='POST'){
+      const input=await request.json();
+      return this.ctx.blockConcurrencyWhile(async()=>{
+        const now=Date.now(),storage=this.ctx.storage;
+        let result;
+        if(path==='/account/recover')result=await recoverAccount(storage,input.code,now);
+        else if(path==='/account/prepare')result=await prepareAccount(storage,input.route,token,now);
+        else if(path==='/account/activate')result=await activateAccount(storage,input.code,token,now);
+        else if(path==='/account/logout')result=await logoutAccount(storage,token,now);
+        else return json({error:'Not found.'},404);
+        const {status,...payload}=result;return json(payload,status);
+      });
+    }
+    if(!(await authorizeAccount(this.ctx.storage,token)))return json({error:'This citizen is protected. Sign in using your saved recovery code.'},401);
     if(path==='/state'&&request.method==='GET'){
+      if(await this.ctx.storage.get('trade')){const error=await this.ctx.blockConcurrencyWhile(()=>this.resumeTrade());if(error&&await this.ctx.storage.get('trade'))return json({error:'Order is processing. Refresh to retry.'},503);}
       if(await this.ctx.storage.get('move')){const error=await this.ctx.blockConcurrencyWhile(()=>this.resumeMove());if(error&&await this.ctx.storage.get('move'))return json({error:'Relocation is processing. Refresh to retry.'},503);}
-      return this.forward(path);
+      return this.present(await this.forward(path));
     }
     if(['/create','/action'].includes(path)&&request.method==='POST'){
       const input=await request.json();
       if(path==='/action'&&input.action==='relocate')return this.relocate(input.destination);
+      if(path==='/action'&&input.action==='order-intercity')return this.orderTrade(input);
+      if(await this.ctx.storage.get('trade'))return json({error:'Order is processing. Refresh before taking another action.'},409);
       if(await this.ctx.storage.get('move'))return json({error:'Relocation is processing. Refresh before taking another action.'},409);
-      return this.forward(path,input);
+      const result=await this.forward(path,input);return path==='/create'?this.present(result):result;
     }
     return json({error:'Not found.'},404);
   }
@@ -174,11 +256,25 @@ export class City extends DurableObject {
   async fetch(request){
     const path=new URL(request.url).pathname;
     if(path==='/market'&&request.method==='GET')return json(this.economy.market(new URL(request.url).searchParams.get('city')));
+    if(path==='/trade-listings'&&request.method==='GET')return json({listings:tradeListings(this.economy)});
+    if(path==='/trade-policy'&&request.method==='GET')return json({tariffBps:tradePolicy(this.economy,Date.now())});
+    if(['/trade-prepare','/trade-fulfill','/trade-finish','/trade-cancel'].includes(path)&&request.method==='POST'){
+      const input=await request.json();
+      if(typeof input.id!=='string'||!/^[a-f0-9]{64}$/.test(input.id)||!uuid.test(input.orderId??''))return json({error:'Invalid internal order.'},400);
+      return this.ctx.blockConcurrencyWhile(async()=>this.scheduled(()=>this.ctx.storage.transactionSync(()=>{
+        const now=Date.now();let result;
+        if(path==='/trade-prepare')result=prepareTrade(this.economy,input.id,input.orderId,parseTradeAction(input.command),now);
+        else if(path==='/trade-fulfill')result=fulfillTrade(this.economy,input.id,input.orderId,input.dispatch,now);
+        else if(path==='/trade-finish')result=finishTrade(this.economy,input.id,input.orderId,input.receipt,now);
+        else result=cancelTrade(this.economy,input.id,input.orderId,input.error,now);
+        const {status,...payload}=result;return json(payload,status);
+      })));
+    }
     if(!['/create','/state','/action','/prepare-move','/accept-move','/finish-move','/cancel-move'].includes(path)||request.method!=='POST')return json({error:'Not found.'},404);
     const input=await request.json();
     if(typeof input.id!=='string'||!/^[a-f0-9]{64}$/.test(input.id))return json({error:'Invalid citizen identity.'},400);
     const action=path==='/action'?parseCommand(input.action):null;
-    const requestId=path==='/action'&&uuid.test(input.action?.requestId??'')?input.action.requestId:null;
+    const requestId=path==='/action'&&uuid.test(input.action?.commandId??'')?input.action.commandId:null;
     if(path.endsWith('-move')){
       if(!uuid.test(input.moveId)||!validCity(input.destination))return json({error:'Invalid relocation command.'},400);
       return this.ctx.blockConcurrencyWhile(async()=>this.scheduled(()=>this.ctx.storage.transactionSync(()=>{
@@ -207,9 +303,13 @@ export class City extends DurableObject {
 
 function readSession(request) {
   const match=(request.headers.get('cookie')||'').split(';').map(c=>c.trim()).find(c=>c.startsWith(cookieName+'='));
-  const session=match?.slice(cookieName.length+1);
-  return typeof session==='string' && uuid.test(session) ? session.toLowerCase() : null;
+  return parseSession(match?.slice(cookieName.length+1));
 }
+const authHeaders=session=>session?.token?{'X-FlowEarth-Session':session.token}:{};
+const cookieValue=session=>session.route+(session.token?'.'+session.token:'');
+const cookieFor=session=>cookieName+'='+cookieValue(session)+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000';
+const clearCookie=cookieName+'=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0';
+function withCookie(response,value){const h=new Headers(response.headers);h.append('Set-Cookie',value);return new Response(response.body,{status:response.status,headers:h});}
 
 export default {
   async fetch(request,env) {
@@ -220,9 +320,18 @@ export default {
         return new Response(renderPage(nonce),{ headers:{...headers,'Content-Type':'text/html; charset=utf-8',
           'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` } });
       }
-      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.13.0'});
+      if (pathname==='/health' && request.method==='GET') return json({ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.14.0'});
       let session=readSession(request);
       if (pathname==='/api/world' && request.method==='GET') return json({cities:CITIES,jobs:JOBS,college:COLLEGE,stats:STAT_NAMES,bankProducts:BANK_PRODUCTS,minStartup:MIN_STARTUP,rentals:RENTALS,lenders:LENDERS,extensions:extensionUI});
+      if(pathname==='/api/trade/catalog'&&request.method==='GET'){
+        const params=new URL(request.url).searchParams,buyer=params.get('buyerCity'),supplier=params.get('supplierCity'),quantity=Number(params.get('quantity')??1);
+        if(!validCity(buyer)||!validCity(supplier)||buyer===supplier||!Number.isSafeInteger(quantity)||quantity<1||quantity>20)return json({error:'Choose two different cities and 1–20 items.'},400);
+        const stub=id=>env.CITY_ECONOMIES.get(env.CITY_ECONOMIES.idFromName(id));
+        const [list,policy]=await Promise.all([stub(supplier).fetch('https://economy.internal/trade-listings'),stub(buyer).fetch('https://economy.internal/trade-policy')]);
+        if(!list.ok||!policy.ok)return json({error:'Supplier catalog is temporarily unavailable.'},503);
+        const {listings}=await list.json(),{tariffBps}=await policy.json();
+        return json({buyerCity:buyer,supplierCity:supplier,quantity,listings:listings.filter(x=>x.stock>=quantity).map(x=>({...x,quote:quoteTrade(buyer,supplier,x.price,quantity,tariffBps)}))});
+      }
       if (pathname==='/api/market' && request.method==='GET') {
         const city=new URL(request.url).searchParams.get('city');
         if(!validCity(city))return json({error:'Choose a city.'},400);
@@ -230,7 +339,24 @@ export default {
       }
       if (pathname==='/api/citizen' && request.method==='GET') {
         if (!session) return json({citizen:null});
-        return env.CITIZENS.get(env.CITIZENS.idFromName(session)).fetch('https://citizen.internal/state');
+        const result=await env.CITIZENS.get(env.CITIZENS.idFromName(session.route)).fetch('https://citizen.internal/state',{headers:authHeaders(session)});
+        return result.status===401?json({citizen:null,accountLocked:true}):result;
+      }
+      if(request.method==='POST'&&['/api/account/prepare','/api/account/activate','/api/account/recover','/api/account/logout'].includes(pathname)){
+        if(request.headers.get('origin')!==origin)return json({error:'Cross-origin requests are not accepted.'},403);
+        let input;try{input=await body(request);}catch(error){return json({error:'Invalid account request.'},error instanceof RangeError?413:400);}
+        let route=session?.route;
+        if(pathname==='/api/account/recover'){
+          const code=parseRecoveryCode(input.code);if(!code)return json({error:'Enter a valid saved recovery code.'},400);route=code.route;
+        }else if(!session)return json({error:'Register or recover your citizen first.'},401);
+        if(pathname==='/api/account/activate'&&parseRecoveryCode(input.code)?.route!==route)return json({error:'Recovery code does not match this account.'},400);
+        const path=pathname.slice(4),stub=env.CITIZENS.get(env.CITIZENS.idFromName(route));
+        const result=await stub.fetch('https://citizen.internal'+path,{method:'POST',headers:authHeaders(session),body:JSON.stringify({route,code:input.code})});
+        if(!result.ok)return result;
+        const payload=await result.json();
+        if(pathname==='/api/account/logout')return withCookie(json(payload),clearCookie);
+        if(payload.sessionToken){const token=payload.sessionToken;delete payload.sessionToken;return withCookie(json(payload),cookieFor({route,token}));}
+        return json(payload);
       }
       if (request.method==='POST' && ['/api/citizen','/api/action'].includes(pathname)) {
         if (request.headers.get('origin') !== origin) return json({error:'Cross-origin requests are not accepted.'},403);
@@ -240,19 +366,17 @@ export default {
         if (pathname==='/api/citizen') {
           // Validate before allocating a Durable Object.
           try { createCitizen(input.name,input.cityId); } catch(error){ return json({error:error.message},400); }
-          session ||= crypto.randomUUID();
-          const response=await env.CITIZENS.get(env.CITIZENS.idFromName(session)).fetch('https://citizen.internal/create',
-            {method:'POST',body:JSON.stringify({name:input.name,cityId:input.cityId})});
+          session ||= {route:crypto.randomUUID(),token:null};
+          const response=await env.CITIZENS.get(env.CITIZENS.idFromName(session.route)).fetch('https://citizen.internal/create',
+            {method:'POST',headers:authHeaders(session),body:JSON.stringify({name:input.name,cityId:input.cityId})});
           if (!response.ok) return response;
-          const responseHeaders=new Headers(response.headers);
-          responseHeaders.append('Set-Cookie',`${cookieName}=${session}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
-          return new Response(response.body,{status:response.status,headers:responseHeaders});
+          return withCookie(response,cookieFor(session));
         }
         if (!session) return json({error:'Create a citizen first.'},401);
         let action;
-        try { action=parseCommand(input);if(input.requestId!==undefined){if(typeof input.requestId!=='string'||!uuid.test(input.requestId))throw new TypeError('Invalid request identifier.');action.requestId=input.requestId.toLowerCase();} } catch(error){ return json({error:error.message},400); }
-        return env.CITIZENS.get(env.CITIZENS.idFromName(session)).fetch('https://citizen.internal/action',
-          {method:'POST',body:JSON.stringify(action)});
+        try { action=parseCommand(input);const commandId=input.commandId??(input.action==='answer-marriage'?undefined:input.requestId);if(commandId!==undefined){if(typeof commandId!=='string'||!uuid.test(commandId))throw new TypeError('Invalid request identifier.');action.commandId=commandId.toLowerCase();} } catch(error){ return json({error:error.message},400); }
+        return env.CITIZENS.get(env.CITIZENS.idFromName(session.route)).fetch('https://citizen.internal/action',
+          {method:'POST',headers:authHeaders(session),body:JSON.stringify(action)});
       }
       return json({error:'Not found.'},404);
     } catch {

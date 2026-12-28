@@ -1,4 +1,4 @@
-name: FlowEarth six-system world expansion preview
+name: FlowEarth inter-city trade and account protection preview
 on:
   push:
     branches: [feat/cloudflare-sdk]
@@ -71,13 +71,13 @@ jobs:
               return data
           name = "flowearth-preview"
           # Guard against overwriting an unrelated or newer deployment.
-          # This update is explicitly based on our verified payroll benefits preview.
+          # This update is explicitly based on our verified six-system world expansion preview.
           result = get("/workers/scripts/" + name + "/deployments").get("result") or {}
           deployments = result.get("deployments")
           if not isinstance(deployments, list) or not deployments:
               raise SystemExit("Existing preview deployment not found")
           versions = deployments[0].get("versions") or []
-          expected = "69769af0-bacc-420a-a814-71b6b3879cba"
+          expected = "692732b2-e491-43a6-b6b0-a25c582d9af9"
           if len(versions) != 1 or versions[0].get("version_id") != expected or versions[0].get("percentage") != 100:
               raise SystemExit("Preview version changed; refusing to overwrite")
           subdomain = (get("/workers/subdomain").get("result") or {}).get("subdomain")

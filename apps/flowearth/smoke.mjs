@@ -12,7 +12,7 @@ async function req(path,method='GET',data,includeCookie=true,customHeaders={}){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // New deployments may take a moment to propagate.
-const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.13.0'};
+const expectedHealth={ok:true,app:'FlowEarth',engine:'FlowEngine',engineVersion:'0.14.0'};
 let health;
 for(let i=0;i<30;i++){
  try{
@@ -103,7 +103,7 @@ console.log('PASS stock order, pricing, real customer purchase and inventory con
 buyer=await action('propose-marriage',{person:firstHandle});
 const request=buyer.life.marriageRequests[0];
 cookie=firstCookie;
-state=await action('answer-marriage',{requestId:request.id,accept:true});assert.equal(state.life.spouse.handle,secondHandle);
+state=await action('answer-marriage',{requestId:request.id,commandId:crypto.randomUUID(),accept:true});assert.equal(state.life.spouse.handle,secondHandle);
 state=await action('set-will',{person:secondHandle,percent:50});assert.equal(state.life.will.percent,50);
 state=await action('revoke-will');state=await action('divorce');assert.equal(state.life.spouse,null);
 console.log('PASS mutual marriage consent, will registration and divorce');
@@ -174,3 +174,51 @@ state=await action('mg-buy-share',{security:stockQuote.id,quantity:1,unitPrice:s
 stockQuote=(await (await req('/api/market?city=brookfield')).json()).extensions.marketsGovernance.stocks.find(s=>s.id===stockQuote.id);
 state=await action('mg-sell-share',{security:stockQuote.id,quantity:1,unitPrice:stockQuote.bid});assert.equal(state.extensions.marketsGovernance.portfolio.length,0);
 console.log('PASS funded share purchase, portfolio registry and real sellback');
+
+ // Isolated remote supplier and buyer; no existing player is charged.
+const remote=await req('/api/citizen','POST',{name:'Trade Preview Supplier',cityId:'fairview'},false);
+assert.equal(remote.status,201);const remoteCookie=remote.headers.get('set-cookie').split(';')[0];cookie=remoteCookie;
+const company=await action('found-business',{name:'Trade Smoke '+crypto.randomUUID().slice(0,8),industry:'retail',amount:10000});
+const remoteBusiness=company.businesses[0].id;
+await action('stock-business',{businessId:remoteBusiness,quantity:1});
+await action('price-business',{businessId:remoteBusiness,price:900});
+const newBuyer=await req('/api/citizen','POST',{name:'Trade Preview Buyer',cityId:'brookfield'},false);
+assert.equal(newBuyer.status,201);const guestCookie=newBuyer.headers.get('set-cookie').split(';')[0];cookie=guestCookie;
+const marketPath='/api/trade/catalog?buyerCity=brookfield&supplierCity=fairview&quantity=1';
+const readQuote=async()=>{const result=await req(marketPath);assert.equal(result.status,200);const listing=(await result.json()).listings.find(x=>x.id===remoteBusiness);assert.ok(listing);return listing;};
+const oldListing=await readQuote();
+assert.equal(oldListing.quote.duration,86400000);assert.ok(oldListing.quote.tariff>0);
+const purchase=listing=>({action:'order-intercity',supplierCity:'fairview',businessId:remoteBusiness,industry:'retail',price:listing.price,quantity:1,total:listing.quote.total,commandId:crypto.randomUUID()});
+cookie=remoteCookie;const repriced=await action('price-business',{businessId:remoteBusiness,price:950});const companyCash=repriced.businesses[0].balance;
+cookie=guestCookie;await sleep(1100);
+const stale=await req('/api/action','POST',purchase(oldListing));assert.equal(stale.status,409);
+let tradeBuyer=(await (await req('/api/citizen')).json()).citizen;assert.equal(tradeBuyer.cash,25000);
+const currentListing=await readQuote(),order=purchase(currentListing);await sleep(1100);
+const paidOrder=await req('/api/action','POST',order);assert.equal(paidOrder.status,200);
+tradeBuyer=(await paidOrder.json()).citizen;assert.equal(tradeBuyer.cash,25000-currentListing.quote.total);
+assert.equal(tradeBuyer.trade.orders.find(x=>x.id===order.commandId).status,'in-transit');
+assert.equal(tradeBuyer.trade.shipments.length,1);
+const duplicate=await req('/api/action','POST',order);assert.equal(duplicate.status,200);
+const repeatedOrder=await duplicate.json();assert.equal(repeatedOrder.replayed,true);assert.equal(repeatedOrder.citizen.cash,tradeBuyer.cash);assert.equal(repeatedOrder.citizen.trade.shipments.length,1);
+cookie=remoteCookie;const fulfilled=(await (await req('/api/citizen')).json()).citizen;
+assert.equal(fulfilled.businesses[0].stock,0);assert.equal(fulfilled.businesses[0].balance,companyCash+950);
+assert.equal(fulfilled.trade.sales.find(x=>x.id===order.commandId).subtotal,950);
+await action('business-close',{businessId:remoteBusiness});console.log('PASS cross-border purchases, tariff and freight quote, stale order refund, exactly-once inventory and supplier settlement');
+// Account setup is opt-in. Do not log recovery secrets or session cookies.
+cookie=guestCookie;
+const setup=await req('/api/account/prepare','POST',{});assert.equal(setup.status,200);
+const code=(await setup.json()).code;assert.ok(typeof code==='string'&&code.startsWith('FE1.'));
+assert.equal((await (await req('/api/citizen')).json()).citizen.accountProtected,false);
+const activation=await req('/api/account/activate','POST',{code});assert.equal(activation.status,200);
+const activationPayload=await activation.json();assert.equal(activationPayload.protected,true);assert.equal(activationPayload.sessionToken,undefined);
+const protectedCookie=activation.headers.get('set-cookie')?.split(';')[0];assert.ok(protectedCookie&&protectedCookie!==guestCookie);
+assert.equal((await (await req('/api/citizen')).json()).accountLocked,true);
+cookie=protectedCookie;
+const protectedState=(await (await req('/api/citizen')).json()).citizen;assert.equal(protectedState.accountProtected,true);assert.equal(protectedState.cash,tradeBuyer.cash);
+const recovery=await req('/api/account/recover','POST',{code},false);assert.equal(recovery.status,200);
+const recoveredCookie=recovery.headers.get('set-cookie')?.split(';')[0];assert.ok(recoveredCookie&&recoveredCookie!==protectedCookie);
+assert.equal((await recovery.json()).sessionToken,undefined);
+assert.equal((await (await req('/api/citizen')).json()).accountLocked,true);
+cookie=recoveredCookie;const recovered=(await (await req('/api/citizen')).json()).citizen;assert.equal(recovered.life.person.handle,protectedState.life.person.handle);assert.equal(recovered.trade.shipments.length,1);
+const logout=await req('/api/account/logout','POST',{});assert.equal(logout.status,200);assert.ok(logout.headers.get('set-cookie')?.includes('Max-Age=0'));assert.equal((await (await req('/api/citizen')).json()).accountLocked,true);
+console.log('PASS optional recovery activation, existing progress preserved, session rotation, logout and stale session rejection');

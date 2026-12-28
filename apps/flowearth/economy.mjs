@@ -1,3 +1,4 @@
+import {initTrade,settleTrade,nextTradeDue,tradePublic,tradeMoveBlock} from './trade.mjs';
 import {extensions} from './extensions.mjs';
 import {initFinance,settleFinance,nextFinanceDue,financePublic,isFinanceAction,financeAction,LENDERS} from './finance.mjs';
 import {initLife,ensurePerson,settleLife,nextLifeDue,taxAt,businessMarket,localMarket,lifePublic,isLifeAction,lifeAction,pendingMove} from './life.mjs';
@@ -46,6 +47,7 @@ export class CityEconomy{
   this.exec('CREATE TABLE IF NOT EXISTS command_receipts (citizen TEXT NOT NULL,request TEXT NOT NULL,command TEXT NOT NULL,status INTEGER NOT NULL,error TEXT,created INTEGER NOT NULL,PRIMARY KEY(citizen,request))');
   this.exec('CREATE INDEX IF NOT EXISTS receipts_created ON command_receipts(citizen,created)');
   initLife(this);
+  initTrade(this);
   if(this.one('SELECT id FROM accounts WHERE id=?',RESERVE)){initFinance(this,now);for(const extension of extensions)extension.init(this,now);return;}
   // Explicit finite genesis issuance for this fictional city; no automatic minting.
   this.exec('INSERT INTO accounts VALUES (?,?)',RESERVE,MAX_BALANCE);
@@ -62,7 +64,7 @@ export class CityEconomy{
   if(status!=='ok'||!int(assessed)||assessed!==Math.floor(amount*bps/10000))throw new Error('FlowEngine assessment invariant failed');
   return assessed;
  }
- extensionMoveBlock(id,c,now=Date.now()){for(const extension of extensions){const block=extension.moveBlock(this,id,c,now);if(block)return block;}return null;}
+ extensionMoveBlock(id,c,now=Date.now()){const tradeBlock=tradeMoveBlock(this,id,c);if(tradeBlock)return tradeBlock;for(const extension of extensions){const block=extension.moveBlock(this,id,c,now);if(block)return block;}return null;}
  account(id){this.exec('INSERT OR IGNORE INTO accounts(id,balance) VALUES (?,0)',id);}
  balance(id){return this.one('SELECT balance FROM accounts WHERE id=?',id)?.balance??0;}
  canTransfer(from,to,amount){return int(amount)&&this.balance(from)>=amount&&this.balance(to)+amount<=MAX_BALANCE;}
@@ -79,7 +81,7 @@ export class CityEconomy{
  load(id){const row=this.one('SELECT state FROM citizens WHERE id=?',id);return row?JSON.parse(row.state):null;}
  save(id,c,now){
   if(this.balance(wallet(id))!==totalLiquid(c)||this.balance(escrow(id))!==totalEscrow(c)||this.balance(retirement(id))!==(c.retirement??0))throw new Error('Citizen ledger reconciliation failed');
-  const due=[nextAlarm(c,now),nextLifeDue(c),nextFinanceDue(c),...extensions.map(extension=>extension.nextDue(c))].filter(x=>Number.isFinite(x));
+  const due=[nextAlarm(c,now),nextLifeDue(c),nextFinanceDue(c),nextTradeDue(c),...extensions.map(extension=>extension.nextDue(c))].filter(x=>Number.isFinite(x));
   this.exec('INSERT INTO citizens(id,job,employer,due,state) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET job=excluded.job,employer=excluded.employer,due=excluded.due,state=excluded.state',id,c.jobId,c.employerId??null,due.length?Math.max(now+1000,Math.min(...due)):null,JSON.stringify(c));
  }
  import(id,original,now){
@@ -104,6 +106,7 @@ export class CityEconomy{
   };
   let updated=settleFinance(this,id,settleLife(this,id,settleEmployment(this.modules,c,now,account),now),now);
   for(const extension of extensions)updated=extension.settle(this,id,updated,now);
+  updated=settleTrade(this,id,updated,now);
   if(updated!==c)this.save(id,updated,now);
   return updated;
  }
@@ -131,8 +134,9 @@ export class CityEconomy{
   const result=publicCitizen(c,now);
   // Never expose internal extension state or raw cross-citizen identifiers.
   for(const extension of extensions)delete result[extension.key];
+  delete result.tradeShipments;
   if(result.employment?.manager){const manager=result.employment.manager;manager.roster=this.roster(c.jobId,c.employerId,manager.deadline,id);manager.actualEmployees=manager.roster.length;manager.previewRosterLimit=50;}
-  return {...result,employerName:c.employerId?this.one('SELECT name FROM businesses WHERE id=?',c.employerId)?.name:null,businesses:this.businessList(id),life:lifePublic(this,id,c,now),finance:financePublic(c),extensions:Object.fromEntries(extensions.map(extension=>[extension.key,extension.public(this,id,c,now)]))};
+  return {...result,employerName:c.employerId?this.one('SELECT name FROM businesses WHERE id=?',c.employerId)?.name:null,businesses:this.businessList(id),life:lifePublic(this,id,c,now),finance:financePublic(c),trade:tradePublic(this,id,c,now),extensions:Object.fromEntries(extensions.map(extension=>[extension.key,extension.public(this,id,c,now)]))};
  }
  market(cityId=null,now=Date.now()){
   return {...localMarket(this,now),extensions:Object.fromEntries(extensions.map(extension=>[extension.key,extension.market(this,cityId,now)])),lenders:LENDERS.map(b=>({...b,capital:this.balance('bank-provider:'+b.id)})),taxPercent:taxAt(this,CITIES.find(c=>c.id===cityId)?.taxPercent??15,now),treasury:this.balance(TREASURY),citizens:this.one('SELECT COUNT(*) AS n FROM citizens').n,
